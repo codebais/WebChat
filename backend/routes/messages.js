@@ -18,7 +18,7 @@ const compressVideo = require("../utils/compressVideo");
 const Message = require("../models/message");
 const ConnectionRequest = require("../models/ConnectionRequest");
 const authMiddleware = require("../middleware/authMiddleware");
-
+const sendPushNotification = require("../utils/pushNotification");
 const router = express.Router();
 
 router.use(authMiddleware);
@@ -156,7 +156,13 @@ router.post("/upload/:receiverId", (req, res) => {
       const populatedMessage = await Message.findById(message._id)
         .populate("sender", "name username profilePicture")
         .populate("receiver", "name username profilePicture");
-
+sendPushNotification(receiverId, {
+  title: populatedMessage.sender.name || "New message",
+  body: `Sent you a ${mediaType}`,
+  url: "/",
+}).catch((error) => {
+  console.error("Media push notification failed:", error.message);
+});
       const io = req.app.get("io");
 
       io.to(`user:${myId}`).emit("new_message", populatedMessage);

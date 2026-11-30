@@ -1,6 +1,5 @@
-
 import { useEffect, useRef, useState } from "react";
-
+import { enablePushNotifications } from "../utils/pushNotifications";
 function DesktopChat({ chat }) {
   const {
     navigate,
@@ -47,6 +46,7 @@ function DesktopChat({ chat }) {
 
   const [sidebarWidth, setSidebarWidth] = useState(30);
   const [isDragging, setIsDragging] = useState(false);
+  const [previewMedia, setPreviewMedia] = useState(null);
   const [showGroupModal, setShowGroupModal] = useState(false);
   const [groupName, setGroupName] = useState("");
   const [selectedMembers, setSelectedMembers] = useState([]);
@@ -85,19 +85,13 @@ function DesktopChat({ chat }) {
   };
 
   const enableNotifications = async () => {
-    if (!("Notification" in window)) {
-      alert("Your browser does not support notifications.");
-      return;
-    }
-
-    const permission = await Notification.requestPermission();
-
-    if (permission === "granted") {
-      alert("Desktop notifications enabled!");
-    } else {
-      alert("Please allow notifications in your browser settings.");
-    }
-  };
+  try {
+    await enablePushNotifications();
+    alert("Push notifications enabled successfully!");
+  } catch (error) {
+    alert(error.message);
+  }
+};
 
   useEffect(() => {
     const handlePointerMove = (e) => {
@@ -261,15 +255,14 @@ function DesktopChat({ chat }) {
               className="w-full rounded-full bg-[#2A3942] px-4 py-3 text-sm outline-none"
             />
           </div>
-
-          {/* <div className="px-4 pb-3">
-            <button
-              onClick={enableNotifications}
-              className="w-full rounded-lg bg-[#075E54] px-4 py-2 text-sm text-white hover:bg-[#008F72]"
-            >
-              Enable Desktop Notifications
-            </button>
-          </div> */}
+<div className="px-4 pb-3">
+  <button
+    onClick={enableNotifications}
+    className="w-full rounded-lg bg-[#075E54] px-4 py-2 text-sm text-white hover:bg-[#008F72]"
+  >
+    Enable Notifications
+  </button>
+</div>
 
           <div className="flex-1 overflow-y-auto [&::-webkit-scrollbar]:w-[5px] [&::-webkit-scrollbar-track]:bg-[#202C33] [&::-webkit-scrollbar-thumb]:bg-[#2A3942] [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb:hover]:bg-[#00A884] [scrollbar-width:thin] [scrollbar-color:#2A3942_#202C33]">
             {loading ? (
@@ -280,7 +273,7 @@ function DesktopChat({ chat }) {
               <>
                 {groups
                   .filter((group) =>
-                    group.name.toLowerCase().includes(search.toLowerCase())
+                    group.name.toLowerCase().includes(search.toLowerCase()),
                   )
                   .map((group) => (
                     <button
@@ -538,14 +531,26 @@ function DesktopChat({ chat }) {
                                 <img
                                   src={mediaUrls[message._id]}
                                   alt="Shared photo"
-                                  className="max-h-72 max-w-full rounded-lg object-contain"
+                                  onClick={() =>
+                                    setPreviewMedia({
+                                      type: "image",
+                                      url: mediaUrls[message._id],
+                                    })
+                                  }
+                                  className="max-h-72 max-w-full cursor-pointer rounded-lg object-contain"
                                 />
                               ) : (
                                 <video
                                   src={mediaUrls[message._id]}
                                   controls
                                   preload="metadata"
-                                  className="max-h-72 max-w-full rounded-lg"
+                                  onClick={() =>
+                                    setPreviewMedia({
+                                      type: "video",
+                                      url: mediaUrls[message._id],
+                                    })
+                                  }
+                                  className="max-h-72 max-w-full cursor-pointer rounded-lg"
                                 />
                               )
                             ) : (
@@ -561,14 +566,26 @@ function DesktopChat({ chat }) {
                                 <img
                                   src={groupMediaUrls[message._id]}
                                   alt={message.mediaName || "Group image"}
-                                  className="mt-2 max-h-64 max-w-xs rounded-lg object-contain"
+                                  onClick={() =>
+                                    setPreviewMedia({
+                                      type: "image",
+                                      url: groupMediaUrls[message._id],
+                                    })
+                                  }
+                                  className="mt-2 max-h-64 max-w-xs cursor-pointer rounded-lg object-contain"
                                 />
                               ) : (
                                 <video
                                   src={groupMediaUrls[message._id]}
                                   controls
                                   preload="metadata"
-                                  className="mt-2 max-h-64 max-w-xs rounded-lg"
+                                  onClick={() =>
+                                    setPreviewMedia({
+                                      type: "video",
+                                      url: groupMediaUrls[message._id],
+                                    })
+                                  }
+                                  className="mt-2 max-h-64 max-w-xs cursor-pointer rounded-lg"
                                 />
                               )
                             ) : (
@@ -698,9 +715,7 @@ function DesktopChat({ chat }) {
                   <button
                     type="submit"
                     disabled={
-                      selectedGroup
-                        ? !groupMessage.trim()
-                        : !newMessage.trim()
+                      selectedGroup ? !groupMessage.trim() : !newMessage.trim()
                     }
                     className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#00A884] text-white hover:bg-[#008F72] disabled:opacity-50"
                   >
@@ -735,7 +750,38 @@ function DesktopChat({ chat }) {
           )}
         </main>
       </div>
+{previewMedia && (
+  <div
+    className="fixed inset-0 z-[100] flex items-center justify-center bg-black/95 p-4"
+    onClick={() => setPreviewMedia(null)}
+  >
+    <button
+      type="button"
+      onClick={() => setPreviewMedia(null)}
+      className="absolute right-6 top-4 z-[101] text-4xl text-white hover:text-[#00A884]"
+      aria-label="Close preview"
+    >
+      ×
+    </button>
 
+    {previewMedia.type === "image" ? (
+      <img
+        src={previewMedia.url}
+        alt="Full screen preview"
+        className="max-h-full max-w-full object-contain"
+        onClick={(e) => e.stopPropagation()}
+      />
+    ) : (
+      <video
+        src={previewMedia.url}
+        controls
+        autoPlay
+        className="max-h-full max-w-full"
+        onClick={(e) => e.stopPropagation()}
+      />
+    )}
+  </div>
+)}
       {showGroupModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
           <div className="w-full max-w-md rounded-2xl border border-[#2A3942] bg-[#202C33] p-5">
@@ -788,7 +834,7 @@ function DesktopChat({ chat }) {
                           setSelectedMembers((previous) =>
                             isSelected
                               ? previous.filter((id) => id !== friend._id)
-                              : [...previous, friend._id]
+                              : [...previous, friend._id],
                           );
                         }}
                         className="h-4 w-4 accent-[#00A884]"

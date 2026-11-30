@@ -12,9 +12,11 @@ const userRoutes = require("./routes/users");
 const jwt = require("jsonwebtoken");
 const User = require("./models/User");
 const Message = require("./models/message");
+const sendPushNotification = require("./utils/pushNotification");
 const ConnectionRequest = require("./models/ConnectionRequest");
 const messageRoutes = require("./routes/messages");
 const groupRoutes = require("./routes/groups");
+const notificationRoutes = require("./routes/notifications");
 const app = express();
 
 const server = http.createServer(app);
@@ -36,6 +38,7 @@ app.use("/api/profile", profileRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/messages", messageRoutes);
 app.use("/api/groups", groupRoutes);
+app.use("/api/notifications", notificationRoutes);
 app.get("/", (req, res) => {
   res.send("WebChat backend is running!");
 });
@@ -150,7 +153,13 @@ socket.emit("online_users", Array.from(onlineUsers));
     const populatedMessage = await Message.findById(message._id)
       .populate("sender", "name username profilePicture")
       .populate("receiver", "name username profilePicture");
-
+sendPushNotification(receiverId, {
+  title: populatedMessage.sender.name || "New message",
+  body: text.trim().slice(0, 100),
+  url: "/",
+}).catch((error) => {
+  console.error("Push notification failed:", error.message);
+});
     io.to(`user:${socket.userId}`).emit("new_message", populatedMessage);
     io.to(`user:${receiverId}`).emit("new_message", populatedMessage);
 

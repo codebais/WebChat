@@ -25,6 +25,7 @@ const { getSignedUrl } = require("@aws-sdk/s3-request-presigner");
 
 const compressImage = require("../utils/compressImage");
 const compressVideo = require("../utils/compressVideo");
+const sendPushNotification = require("../utils/pushNotification");
 router.use(authMiddleware);
 
 const uploadFolder = path.join(__dirname, "../uploads/temp");
@@ -288,7 +289,17 @@ router.post("/:groupId/messages", async (req, res) => {
 
     const populatedMessage = await GroupMessage.findById(message._id)
       .populate("sender", "name username profilePicture");
+group.members.forEach((memberId) => {
+  if (memberId.toString() === req.user._id.toString()) return;
 
+  sendPushNotification(memberId, {
+    title: group.name,
+    body: `${populatedMessage.sender.name}: ${text}`.slice(0, 100),
+    url: "/",
+  }).catch((error) => {
+    console.error("Group push notification failed:", error.message);
+  });
+});
     const io = req.app.get("io");
 
     if (io) {
@@ -396,7 +407,17 @@ router.post("/:groupId/upload", (req, res) => {
       const populatedMessage = await GroupMessage.findById(groupMessage._id)
         .populate("sender", "name username profilePicture")
         .populate("group", "name members");
+group.members.forEach((memberId) => {
+  if (memberId.toString() === myId) return;
 
+  sendPushNotification(memberId, {
+    title: group.name,
+    body: `${populatedMessage.sender.name} sent a ${mediaType}`,
+    url: "/",
+  }).catch((error) => {
+    console.error("Group media push notification failed:", error.message);
+  });
+});
       const io = req.app.get("io");
 
       group.members.forEach((memberId) => {
