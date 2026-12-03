@@ -2,7 +2,17 @@
 self.addEventListener("push", (event) => {
   if (!event.data) return;
 
-  const data = event.data.json();
+  let data;
+
+  try {
+    data = event.data.json();
+  } catch (error) {
+    data = {
+      title: "WebChat",
+      body: event.data.text(),
+      url: "/",
+    };
+  }
 
   const options = {
     body: data.body || "You have a new message.",

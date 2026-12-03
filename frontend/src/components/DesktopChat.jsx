@@ -50,6 +50,8 @@ function DesktopChat({ chat }) {
   const [showGroupModal, setShowGroupModal] = useState(false);
   const [groupName, setGroupName] = useState("");
   const [selectedMembers, setSelectedMembers] = useState([]);
+  const [groupPicture, setGroupPicture] = useState(null);
+  const [groupPicturePreview, setGroupPicturePreview] = useState("");
   const chatContainerRef = useRef(null);
 
   const displayedMessages = selectedGroup ? groupMessages : messages;
@@ -67,7 +69,35 @@ function DesktopChat({ chat }) {
 
     e.target.value = "";
   };
+  const handleGroupPictureChange = (e) => {
+    const file = e.target.files?.[0];
 
+    if (!file) return;
+
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      alert("Please select a JPG, PNG or WEBP image.");
+      e.target.value = "";
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      alert("Group picture must not exceed 5 MB.");
+      e.target.value = "";
+      return;
+    }
+
+    if (groupPicturePreview) {
+      URL.revokeObjectURL(groupPicturePreview);
+    }
+
+    setGroupPicture(file);
+    if (groupPicturePreview) {
+      URL.revokeObjectURL(groupPicturePreview);
+    }
+
+    setGroupPicturePreview(URL.createObjectURL(file));
+    e.target.value = "";
+  };
   const handleMediaSend = () => {
     if (selectedGroup) {
       sendGroupMedia();
@@ -85,13 +115,13 @@ function DesktopChat({ chat }) {
   };
 
   const enableNotifications = async () => {
-  try {
-    await enablePushNotifications();
-    alert("Push notifications enabled successfully!");
-  } catch (error) {
-    alert(error.message);
-  }
-};
+    try {
+      await enablePushNotifications();
+      alert("Push notifications enabled successfully!");
+    } catch (error) {
+      alert(error.message);
+    }
+  };
 
   useEffect(() => {
     const handlePointerMove = (e) => {
@@ -255,14 +285,14 @@ function DesktopChat({ chat }) {
               className="w-full rounded-full bg-[#2A3942] px-4 py-3 text-sm outline-none"
             />
           </div>
-<div className="px-4 pb-3">
-  <button
-    onClick={enableNotifications}
-    className="w-full rounded-lg bg-[#075E54] px-4 py-2 text-sm text-white hover:bg-[#008F72]"
-  >
-    Enable Notifications
-  </button>
-</div>
+          <div className="px-4 pb-3">
+            <button
+              onClick={enableNotifications}
+              className="w-full rounded-lg bg-[#075E54] px-4 py-2 text-sm text-white hover:bg-[#008F72]"
+            >
+              Enable Notifications
+            </button>
+          </div>
 
           <div className="flex-1 overflow-y-auto [&::-webkit-scrollbar]:w-[5px] [&::-webkit-scrollbar-track]:bg-[#202C33] [&::-webkit-scrollbar-thumb]:bg-[#2A3942] [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb:hover]:bg-[#00A884] [scrollbar-width:thin] [scrollbar-color:#2A3942_#202C33]">
             {loading ? (
@@ -284,22 +314,16 @@ function DesktopChat({ chat }) {
                         selectedGroup?._id === group._id ? "bg-[#2A3942]" : ""
                       }`}
                     >
-                      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#075E54] text-xl text-white">
-                        <svg
-                          width="24"
-                          height="24"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.8"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        >
-                          <path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                          <circle cx="10" cy="7" r="4" />
-                          <path d="M20 8a4 4 0 0 1 0 8" />
-                          <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-                        </svg>
+                      <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#075E54] text-xl text-white">
+                        {group.groupPictureUrl ? (
+                          <img
+                            src={group.groupPictureUrl}
+                            alt={group.name}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <svg>...</svg>
+                        )}
                       </div>
 
                       <div className="min-w-0 flex-1">
@@ -427,21 +451,29 @@ function DesktopChat({ chat }) {
                   }`}
                 >
                   {selectedGroup ? (
-                    <svg
-                      width="24"
-                      height="24"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.8"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                      <circle cx="10" cy="7" r="4" />
-                      <path d="M20 8a4 4 0 0 1 0 8" />
-                      <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-                    </svg>
+                    selectedGroup.groupPictureUrl ? (
+                      <img
+                        src={selectedGroup.groupPictureUrl}
+                        alt={selectedGroup.name}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <svg
+                        width="24"
+                        height="24"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                        <circle cx="10" cy="7" r="4" />
+                        <path d="M20 8a4 4 0 0 1 0 8" />
+                        <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+                      </svg>
+                    )
                   ) : selectedFriend?.profilePicture ? (
                     <img
                       src={getPhoto(selectedFriend.profilePicture)}
@@ -750,38 +782,39 @@ function DesktopChat({ chat }) {
           )}
         </main>
       </div>
-{previewMedia && (
-  <div
-    className="fixed inset-0 z-[100] flex items-center justify-center bg-black/95 p-4"
-    onClick={() => setPreviewMedia(null)}
-  >
-    <button
-      type="button"
-      onClick={() => setPreviewMedia(null)}
-      className="absolute right-6 top-4 z-[101] text-4xl text-white hover:text-[#00A884]"
-      aria-label="Close preview"
-    >
-      ×
-    </button>
+      {previewMedia && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/95 p-4"
+          onClick={() => setPreviewMedia(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setPreviewMedia(null)}
+            className="absolute right-6 top-4 z-[101] text-4xl text-white hover:text-[#00A884]"
+            aria-label="Close preview"
+          >
+            ×
+          </button>
 
-    {previewMedia.type === "image" ? (
-      <img
-        src={previewMedia.url}
-        alt="Full screen preview"
-        className="max-h-full max-w-full object-contain"
-        onClick={(e) => e.stopPropagation()}
-      />
-    ) : (
-      <video
-        src={previewMedia.url}
-        controls
-        autoPlay
-        className="max-h-full max-w-full"
-        onClick={(e) => e.stopPropagation()}
-      />
-    )}
-  </div>
-)}
+          {previewMedia.type === "image" ? (
+            <img
+              src={previewMedia.url}
+              alt="Full screen preview"
+              className="max-h-full max-w-full object-contain"
+              onClick={(e) => e.stopPropagation()}
+            />
+          ) : (
+            <video
+              src={previewMedia.url}
+              controls
+              autoPlay
+              className="max-h-full max-w-full"
+              onClick={(e) => e.stopPropagation()}
+            />
+          )}
+        </div>
+      )}
+
       {showGroupModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
           <div className="w-full max-w-md rounded-2xl border border-[#2A3942] bg-[#202C33] p-5">
@@ -792,11 +825,93 @@ function DesktopChat({ chat }) {
 
               <button
                 type="button"
-                onClick={() => setShowGroupModal(false)}
+                onClick={() => {
+                  setShowGroupModal(false);
+                  setGroupPicture(null);
+                  setGroupPicturePreview("");
+                }}
                 className="text-2xl text-[#8696A0]"
               >
                 ×
               </button>
+            </div>
+
+            <div className="mb-5 flex flex-col items-center">
+              <div className="relative flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border-2 border-[#00A884] bg-[#075E54]">
+                {groupPicturePreview ? (
+                  <img
+                    src={groupPicturePreview}
+                    alt="Group preview"
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <svg
+                    width="38"
+                    height="38"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="text-white"
+                  >
+                    <circle cx="9" cy="8" r="4" />
+                    <path d="M17 11a4 4 0 1 0-2-7" />
+                    <path d="M3 21v-2a6 6 0 0 1 12 0v2" />
+                    <path d="M19 15v6M16 18h6" />
+                  </svg>
+                )}
+              </div>
+
+              <label className="mt-3 cursor-pointer rounded-lg bg-[#075E54] px-4 py-2 text-sm font-medium text-white hover:bg-[#008F72]">
+                {groupPicture ? "Change Picture" : "Add Group Picture"}
+
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+
+                    if (!file) return;
+
+                    if (
+                      !["image/jpeg", "image/png", "image/webp"].includes(
+                        file.type,
+                      )
+                    ) {
+                      alert("Please select a JPG, PNG or WEBP image.");
+                      e.target.value = "";
+                      return;
+                    }
+
+                    if (file.size > 5 * 1024 * 1024) {
+                      alert("Image must not exceed 5 MB.");
+                      e.target.value = "";
+                      return;
+                    }
+
+                    setGroupPicture(file);
+                    setGroupPicturePreview(URL.createObjectURL(file));
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+
+              {groupPicture && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    URL.revokeObjectURL(groupPicturePreview);
+                    setGroupPicture(null);
+                    setGroupPicturePreview("");
+                  }}
+                  className="mt-2 text-xs text-red-400 hover:text-red-300"
+                >
+                  Remove Picture
+                </button>
+              )}
             </div>
 
             <input
@@ -862,11 +977,21 @@ function DesktopChat({ chat }) {
               type="button"
               disabled={!groupName.trim() || selectedMembers.length === 0}
               onClick={async () => {
-                const success = await createGroup(groupName, selectedMembers);
+                const success = await createGroup(
+                  groupName,
+                  selectedMembers,
+                  groupPicture,
+                );
 
                 if (success) {
+                  if (groupPicturePreview) {
+                    URL.revokeObjectURL(groupPicturePreview);
+                  }
+
                   setGroupName("");
                   setSelectedMembers([]);
+                  setGroupPicture(null);
+                  setGroupPicturePreview("");
                   setShowGroupModal(false);
                 }
               }}

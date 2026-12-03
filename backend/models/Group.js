@@ -10,6 +10,11 @@ const groupSchema = new mongoose.Schema(
       maxlength: 50,
     },
 
+    groupPictureKey: {
+      type: String,
+      default: "",
+    },
+
     admin: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",

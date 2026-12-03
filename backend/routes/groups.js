@@ -1,47 +1,50 @@
+
 const express = require("express");
 const mongoose = require("mongoose");
-
 const Group = require("../models/Group");
 const GroupMessage = require("../models/GroupMessage");
 const User = require("../models/User");
 const ConnectionRequest = require("../models/ConnectionRequest");
 const authMiddleware = require("../middleware/authMiddleware");
-
 const router = express.Router();
 const multer = require("multer");
 const path = require("path");
 const fs = require("fs");
 const crypto = require("crypto");
-
 const wasabi = require("../config/wasabi");
-
 const {
   PutObjectCommand,
   GetObjectCommand,
   DeleteObjectCommand,
 } = require("@aws-sdk/client-s3");
-
 const { getSignedUrl } = require("@aws-sdk/s3-request-presigner");
-
 const compressImage = require("../utils/compressImage");
 const compressVideo = require("../utils/compressVideo");
 const sendPushNotification = require("../utils/pushNotification");
+
 router.use(authMiddleware);
 
 const uploadFolder = path.join(__dirname, "../uploads/temp");
+const groupPictureFolder = path.join(__dirname, "../uploads/group-pictures");
 
 fs.mkdirSync(uploadFolder, { recursive: true });
+fs.mkdirSync(groupPictureFolder, { recursive: true });
 
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
     cb(null, uploadFolder);
   },
-
   filename: (req, file, cb) => {
-    cb(
-      null,
-      `${crypto.randomUUID()}${path.extname(file.originalname)}`
-    );
+    cb(null, `${crypto.randomUUID()}${path.extname(file.originalname)}`);
+  },
+});
+
+const groupPictureStorage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    cb(null, groupPictureFolder);
+  },
+  filename: (req, file, cb) => {
+    cb(null, `${crypto.randomUUID()}${path.extname(file.originalname)}`);
   },
 });
 
@@ -70,122 +73,205 @@ const upload = multer({
   },
 });
 
-router.post("/", async (req, res) => {
-  try {
-    const { name, members } = req.body;
+const groupPictureUpload = multer({
+  storage: groupPictureStorage,
+  fileFilter: (req, file, cb) => {
+    const allowedTypes = [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+    ];
 
-    const groupName = name?.trim();
+    if (allowedTypes.includes(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error("Group picture must be JPG, PNG or WEBP."));
+    }
+  },
+  limits: {
+    fileSize: 5 * 1024 * 1024,
+  },
+});
 
-    if (!groupName) {
+router.post("/", (req, res) => {
+  groupPictureUpload.single("groupPicture")(req, res, async (uploadError) => {
+    if (uploadError) {
       return res.status(400).json({
-        message: "Group name is required",
+        message:
+          uploadError.code === "LIMIT_FILE_SIZE"
+            ? "Group picture must not exceed 5 MB."
+            : uploadError.message,
       });
     }
 
-    if (groupName.length > 50) {
-      return res.status(400).json({
-        message: "Group name cannot exceed 50 characters",
+    let uploadedPath = req.file?.path;
+    let compressedPath = null;
+    let keepGroupPicture = false;
+
+    try {
+      const { name } = req.body;
+      let members = req.body.members;
+
+      const groupName = name?.trim();
+
+      if (!groupName) {
+        return res.status(400).json({
+          message: "Group name is required",
+        });
+      }
+
+      if (groupName.length > 50) {
+        return res.status(400).json({
+          message: "Group name cannot exceed 50 characters",
+        });
+      }
+
+      if (typeof members === "string") {
+        try {
+          members = JSON.parse(members);
+        } catch {
+          return res.status(400).json({
+            message: "Invalid members data",
+          });
+        }
+      }
+
+      if (!Array.isArray(members) || members.length === 0) {
+        return res.status(400).json({
+          message: "Select at least one member",
+        });
+      }
+
+      const adminId = req.user._id.toString();
+
+      const memberIds = [
+        ...new Set(members.map((id) => id.toString())),
+      ].filter((id) => id !== adminId);
+
+      if (memberIds.length === 0) {
+        return res.status(400).json({
+          message: "Select at least one other member",
+        });
+      }
+
+      const invalidId = memberIds.some(
+        (id) => !mongoose.Types.ObjectId.isValid(id),
+      );
+
+      if (invalidId) {
+        return res.status(400).json({
+          message: "One or more member IDs are invalid",
+        });
+      }
+
+      const existingUsers = await User.find({
+        _id: { $in: memberIds },
+      }).select("_id");
+
+      if (existingUsers.length !== memberIds.length) {
+        return res.status(400).json({
+          message: "One or more selected users do not exist",
+        });
+      }
+
+      const acceptedConnections = await ConnectionRequest.find({
+        status: "accepted",
+        $or: [
+          {
+            sender: req.user._id,
+            receiver: { $in: memberIds },
+          },
+          {
+            receiver: req.user._id,
+            sender: { $in: memberIds },
+          },
+        ],
+      }).select("sender receiver");
+
+      const acceptedIds = new Set();
+
+      acceptedConnections.forEach((connection) => {
+        const senderId = connection.sender.toString();
+        const receiverId = connection.receiver.toString();
+
+        acceptedIds.add(senderId === adminId ? receiverId : senderId);
       });
-    }
 
-    if (!Array.isArray(members) || members.length === 0) {
-      return res.status(400).json({
-        message: "Select at least one member",
+      const allConnected = memberIds.every((id) =>
+        acceptedIds.has(id),
+      );
+
+      if (!allConnected) {
+        return res.status(403).json({
+          message: "You can only add accepted connections to a group",
+        });
+      }
+
+      let groupPictureKey = "";
+
+      if (req.file) {
+        compressedPath = path.join(
+          groupPictureFolder,
+          `${crypto.randomUUID()}.webp`,
+        );
+
+        await compressImage(uploadedPath, compressedPath);
+
+        fs.unlinkSync(uploadedPath);
+        uploadedPath = null;
+
+        groupPictureKey = path.basename(compressedPath);
+      }
+
+      const group = await Group.create({
+        name: groupName,
+        admin: req.user._id,
+        members: [req.user._id, ...memberIds],
+        groupPictureKey,
       });
-    }
 
-    const adminId = req.user._id.toString();
+      keepGroupPicture = true;
 
-    const memberIds = [...new Set(members.map((id) => id.toString()))].filter(
-      (id) => id !== adminId,
-    );
+      const populatedGroup = await Group.findById(group._id)
+        .populate("admin", "name username profilePicture")
+        .populate("members", "name username profilePicture");
 
-    if (memberIds.length === 0) {
-      return res.status(400).json({
-        message: "Select at least one other member",
+      const io = req.app.get("io");
+
+      if (io) {
+        populatedGroup.members.forEach((member) => {
+          io.to(`user:${member._id}`).emit("new_group", populatedGroup);
+        });
+      }
+
+      return res.status(201).json({
+        message: "Group created successfully",
+        group: populatedGroup,
       });
-    }
+    } catch (error) {
+      console.error("Create group error:", error);
 
-    const invalidId = memberIds.some(
-      (id) => !mongoose.Types.ObjectId.isValid(id),
-    );
-
-    if (invalidId) {
-      return res.status(400).json({
-        message: "One or more member IDs are invalid",
+      return res.status(500).json({
+        message: "Failed to create group",
       });
+    } finally {
+      for (const filePath of [
+        uploadedPath,
+        keepGroupPicture ? null : compressedPath,
+      ]) {
+        if (filePath && fs.existsSync(filePath)) {
+          try {
+            fs.unlinkSync(filePath);
+          } catch (cleanupError) {
+            console.error(
+              "Group picture cleanup error:",
+              cleanupError.message,
+            );
+          }
+        }
+      }
     }
-
-    const existingUsers = await User.find({
-      _id: { $in: memberIds },
-    }).select("_id");
-
-    if (existingUsers.length !== memberIds.length) {
-      return res.status(400).json({
-        message: "One or more selected users do not exist",
-      });
-    }
-
-    const acceptedConnections = await ConnectionRequest.find({
-      status: "accepted",
-      $or: [
-        {
-          sender: req.user._id,
-          receiver: { $in: memberIds },
-        },
-        {
-          receiver: req.user._id,
-          sender: { $in: memberIds },
-        },
-      ],
-    }).select("sender receiver");
-
-    const acceptedIds = new Set();
-
-    acceptedConnections.forEach((connection) => {
-      const senderId = connection.sender.toString();
-      const receiverId = connection.receiver.toString();
-
-      acceptedIds.add(senderId === adminId ? receiverId : senderId);
-    });
-
-    const allConnected = memberIds.every((id) => acceptedIds.has(id));
-
-    if (!allConnected) {
-      return res.status(403).json({
-        message: "You can only add accepted connections to a group",
-      });
-    }
-
-    const group = await Group.create({
-      name: groupName,
-      admin: req.user._id,
-      members: [req.user._id, ...memberIds],
-    });
-
-    const populatedGroup = await Group.findById(group._id)
-      .populate("admin", "name username profilePicture")
-      .populate("members", "name username profilePicture");
-
-    const io = req.app.get("io");
-
-    if (io) {
-      populatedGroup.members.forEach((member) => {
-        io.to(`user:${member._id}`).emit("new_group", populatedGroup);
-      });
-    }
-
-    return res.status(201).json({
-      message: "Group created successfully",
-      group: populatedGroup,
-    });
-  } catch (error) {
-    console.error("Create group error:", error);
-
-    return res.status(500).json({
-      message: "Failed to create group",
-    });
-  }
+  });
 });
 
 router.get("/", async (req, res) => {
@@ -246,7 +332,6 @@ router.get("/:groupId/messages", async (req, res) => {
   }
 });
 
-
 router.post("/:groupId/messages", async (req, res) => {
   try {
     const { groupId } = req.params;
@@ -289,24 +374,26 @@ router.post("/:groupId/messages", async (req, res) => {
 
     const populatedMessage = await GroupMessage.findById(message._id)
       .populate("sender", "name username profilePicture");
-group.members.forEach((memberId) => {
-  if (memberId.toString() === req.user._id.toString()) return;
 
-  sendPushNotification(memberId, {
-    title: group.name,
-    body: `${populatedMessage.sender.name}: ${text}`.slice(0, 100),
-    url: "/",
-  }).catch((error) => {
-    console.error("Group push notification failed:", error.message);
-  });
-});
+    group.members.forEach((memberId) => {
+      if (memberId.toString() === req.user._id.toString()) return;
+
+      sendPushNotification(memberId, {
+        title: group.name,
+        body: `${populatedMessage.sender.name}: ${text}`.slice(0, 100),
+        url: "/",
+      }).catch((error) => {
+        console.error("Group push notification failed:", error.message);
+      });
+    });
+
     const io = req.app.get("io");
 
     if (io) {
       group.members.forEach((memberId) => {
         io.to(`user:${memberId.toString()}`).emit(
           "new_group_message",
-          populatedMessage
+          populatedMessage,
         );
       });
     }
@@ -372,7 +459,7 @@ router.post("/:groupId/upload", (req, res) => {
 
       compressedPath = path.join(
         uploadFolder,
-        `${crypto.randomUUID()}${extension}`
+        `${crypto.randomUUID()}${extension}`,
       );
 
       if (isImage) {
@@ -391,7 +478,7 @@ router.post("/:groupId/upload", (req, res) => {
           Key: wasabiKey,
           Body: fs.createReadStream(compressedPath),
           ContentType: contentType,
-        })
+        }),
       );
 
       const groupMessage = await GroupMessage.create({
@@ -407,25 +494,29 @@ router.post("/:groupId/upload", (req, res) => {
       const populatedMessage = await GroupMessage.findById(groupMessage._id)
         .populate("sender", "name username profilePicture")
         .populate("group", "name members");
-group.members.forEach((memberId) => {
-  if (memberId.toString() === myId) return;
-
-  sendPushNotification(memberId, {
-    title: group.name,
-    body: `${populatedMessage.sender.name} sent a ${mediaType}`,
-    url: "/",
-  }).catch((error) => {
-    console.error("Group media push notification failed:", error.message);
-  });
-});
-      const io = req.app.get("io");
 
       group.members.forEach((memberId) => {
-        io.to(`user:${memberId.toString()}`).emit(
-          "new_group_message",
-          populatedMessage
-        );
+        if (memberId.toString() === myId) return;
+
+        sendPushNotification(memberId, {
+          title: group.name,
+          body: `${populatedMessage.sender.name} sent a ${mediaType}`,
+          url: "/",
+        }).catch((error) => {
+          console.error("Group media push notification failed:", error.message);
+        });
       });
+
+      const io = req.app.get("io");
+
+      if (io) {
+        group.members.forEach((memberId) => {
+          io.to(`user:${memberId.toString()}`).emit(
+            "new_group_message",
+            populatedMessage,
+          );
+        });
+      }
 
       return res.status(201).json({
         message: "Group media sent successfully.",
@@ -440,7 +531,7 @@ group.members.forEach((memberId) => {
             new DeleteObjectCommand({
               Bucket: process.env.WASABI_BUCKET,
               Key: wasabiKey,
-            })
+            }),
           );
         } catch (deleteError) {
           console.error("Wasabi cleanup error:", deleteError.message);
@@ -458,13 +549,54 @@ group.members.forEach((memberId) => {
           } catch (cleanupError) {
             console.error(
               "Temporary file cleanup error:",
-              cleanupError.message
+              cleanupError.message,
             );
           }
         }
       }
     }
   });
+});
+
+router.get("/:groupId/picture-url", async (req, res) => {
+  try {
+    const { groupId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(groupId)) {
+      return res.status(400).json({
+        message: "Invalid group ID.",
+      });
+    }
+
+    const group = await Group.findOne({
+      _id: groupId,
+      members: req.user._id,
+    });
+
+    if (!group) {
+      return res.status(404).json({
+        message: "Group not found or access denied.",
+      });
+    }
+
+    if (!group.groupPictureKey) {
+      return res.status(404).json({
+        message: "Group picture not found.",
+      });
+    }
+
+    return res.status(200).json({
+      pictureUrl: `http://localhost:5000/uploads/group-pictures/${encodeURIComponent(
+        group.groupPictureKey,
+      )}`,
+    });
+  } catch (error) {
+    console.error("Group picture URL error:", error);
+
+    return res.status(500).json({
+      message: "Failed to generate group picture URL.",
+    });
+  }
 });
 
 router.get("/media/:messageId/url", async (req, res) => {

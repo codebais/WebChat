@@ -1,3 +1,4 @@
+
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import socket from "../socket";
@@ -32,12 +33,40 @@ function useChat() {
   const typingTimeout = useRef(null);
   const messagesContainerRef = useRef(null);
 
+  const addGroupPictureUrl = async (group, token) => {
+    if (!group.groupPictureKey) return group;
+
+    try {
+      const response = await fetch(
+        `http://localhost:5000/api/groups/${group._id}/picture-url`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        },
+      );
+
+      if (!response.ok) return group;
+
+      const data = await response.json();
+
+      return {
+        ...group,
+        groupPictureUrl: data.pictureUrl,
+      };
+    } catch (error) {
+      console.error("Group picture loading error:", error);
+      return group;
+    }
+  };
+
   useEffect(() => {
     const loadData = async () => {
       const token = localStorage.getItem("token");
 
       if (!token) {
         navigate("/login");
+        setLoading(false);
         return;
       }
 
@@ -46,9 +75,10 @@ function useChat() {
       };
 
       try {
-        const profileRes = await fetch("http://localhost:5000/api/profile/me", {
-          headers,
-        });
+        const profileRes = await fetch(
+          "http://localhost:5000/api/profile/me",
+          { headers },
+        );
 
         const requestsRes = await fetch(
           "http://localhost:5000/api/users/requests/received",
@@ -59,9 +89,12 @@ function useChat() {
           "http://localhost:5000/api/users/connections",
           { headers },
         );
-        const groupsRes = await fetch("http://localhost:5000/api/groups", {
-          headers,
-        });
+
+        const groupsRes = await fetch(
+          "http://localhost:5000/api/groups",
+          { headers },
+        );
+
         if (
           profileRes.status === 401 ||
           requestsRes.status === 401 ||
@@ -88,6 +121,7 @@ function useChat() {
         const requestsData = await requestsRes.json();
         const connectionsData = await connectionsRes.json();
         const groupsData = await groupsRes.json();
+
         setMyProfile({
           ...profileData.user,
           _id: profileData.user.id,
@@ -95,13 +129,20 @@ function useChat() {
 
         setRequestCount(requestsData.requests.length);
         setConnections(connectionsData.connections);
-        setGroups(groupsData.groups);
+
+        const groupsWithPictures = await Promise.all(
+          groupsData.groups.map((group) =>
+            addGroupPictureUrl(group, token),
+          ),
+        );
+
+        setGroups(groupsWithPictures);
       } catch (error) {
         console.log(error);
         setChatError(error.message);
+      } finally {
+        setLoading(false);
       }
-
-      setLoading(false);
     };
 
     loadData();
@@ -135,7 +176,9 @@ function useChat() {
     const handleUserStatus = ({ userId, isOnline }) => {
       setOnlineUsers((previous) => {
         if (isOnline) {
-          return previous.includes(userId) ? previous : [...previous, userId];
+          return previous.includes(userId)
+            ? previous
+            : [...previous, userId];
         }
 
         return previous.filter((id) => id !== userId);
@@ -455,13 +498,27 @@ function useChat() {
   }, [messages, groupMessages, friendTyping, selectedFriend, selectedGroup]);
 
   useEffect(() => {
-    const handleNewGroup = (group) => {
+    const handleNewGroup = async (group) => {
+      const token = localStorage.getItem("token");
+
+      const groupWithPicture = token
+        ? await addGroupPictureUrl(group, token)
+        : group;
+
       setGroups((previous) => {
-        if (previous.some((item) => item._id === group._id)) {
-          return previous;
+        const exists = previous.some(
+          (item) => item._id === groupWithPicture._id,
+        );
+
+        if (exists) {
+          return previous.map((item) =>
+            item._id === groupWithPicture._id
+              ? { ...item, ...groupWithPicture }
+              : item,
+          );
         }
 
-        return [group, ...previous];
+        return [groupWithPicture, ...previous];
       });
     };
 
@@ -549,6 +606,7 @@ function useChat() {
       });
     }, 1000);
   };
+
   const handleFileSelect = (e) => {
     const file = e.target.files[0];
 
@@ -579,6 +637,7 @@ function useChat() {
     setSelectedFile(file);
     setChatError("");
   };
+
   const sendMedia = async () => {
     if (!selectedFile || !selectedFriend || uploading) return;
 
@@ -621,7 +680,7 @@ function useChat() {
     }
   };
 
-  const createGroup = async (groupName, selectedMembers) => {
+  const createGroup = async (groupName, selectedMembers, groupPicture) => {
     const token = localStorage.getItem("token");
 
     if (!token) {
@@ -630,17 +689,25 @@ function useChat() {
     }
 
     try {
-      const response = await fetch("http://localhost:5000/api/groups", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
+      const formData = new FormData();
+
+      formData.append("name", groupName.trim());
+      formData.append("members", JSON.stringify(selectedMembers));
+
+      if (groupPicture) {
+        formData.append("groupPicture", groupPicture);
+      }
+
+      const response = await fetch(
+        "http://localhost:5000/api/groups",
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+          body: formData,
         },
-        body: JSON.stringify({
-          name: groupName.trim(),
-          members: selectedMembers,
-        }),
-      });
+      );
 
       const data = await response.json();
 
@@ -648,12 +715,22 @@ function useChat() {
         throw new Error(data.message || "Failed to create group");
       }
 
+      const groupWithPicture = await addGroupPictureUrl(data.group, token);
+
       setGroups((previous) => {
-        if (previous.some((group) => group._id === data.group._id)) {
-          return previous;
+        const exists = previous.some(
+          (group) => group._id === groupWithPicture._id,
+        );
+
+        if (exists) {
+          return previous.map((group) =>
+            group._id === groupWithPicture._id
+              ? { ...group, ...groupWithPicture }
+              : group,
+          );
         }
 
-        return [data.group, ...previous];
+        return [groupWithPicture, ...previous];
       });
 
       setChatError("");
