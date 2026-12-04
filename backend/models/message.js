@@ -21,11 +21,19 @@ const messageSchema = new mongoose.Schema(
       maxlength: 5000,
     },
 
-    mediaType: {
-      type: String,
-      enum: ["image", "video", null],
-      default: null,
-    },
+   mediaType: {
+  type: String,
+  enum: ["image", "video", "file", null],
+  default: null,
+},
+mediaMimeType: {
+  type: String,
+  default: "",
+},
+mediaSize: {
+  type: Number,
+  default: 0,
+},
 
     mediaUrl: {
       type: String,
@@ -41,12 +49,38 @@ const messageSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    isWhisper: {
+  type: Boolean,
+  default: false,
+},
+
+viewedAt: {
+  type: Date,
+  default: null,
+},
+
+    expiresAt: {
+      type: Date,
+      default: null,
+    },
+
     mediaKey: {
       type: String,
       default: "",
     },
   },
   { timestamps: true },
+);
+
+messageSchema.index(
+  { expiresAt: 1 },
+  {
+    expireAfterSeconds: 0,
+    partialFilterExpression: {
+      isWhisper: true,
+      expiresAt: { $type: "date" },
+    },
+  },
 );
 
 module.exports = mongoose.model("Message", messageSchema);

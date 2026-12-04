@@ -4,7 +4,6 @@ const multer = require("multer");
 const path = require("path");
 const fs = require("fs");
 const crypto = require("crypto");
-
 const wasabi = require("../config/wasabi");
 
 const {
@@ -20,11 +19,14 @@ const ConnectionRequest = require("../models/ConnectionRequest");
 const authMiddleware = require("../middleware/authMiddleware");
 const sendPushNotification = require("../utils/pushNotification");
 const router = express.Router();
-
+const LOCAL_STORAGE = process.env.LOCAL_STORAGE === "true";
 router.use(authMiddleware);
 
 
 const uploadFolder = path.join(__dirname, "../uploads/temp");
+const localMediaFolder = path.join(__dirname, "../uploads/chat");
+
+fs.mkdirSync(localMediaFolder, { recursive: true });
 
 fs.mkdirSync(uploadFolder, { recursive: true });
 
@@ -38,14 +40,25 @@ const storage = multer.diskStorage({
 });
 
 const fileFilter = (req, file, cb) => {
-  const allowedTypes = [
-    "image/jpeg",
-    "image/png",
-    "image/webp",
-    "video/mp4",
-    "video/webm",
-    "video/quicktime",
-  ];
+ const allowedTypes = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "video/mp4",
+  "video/webm",
+  "video/quicktime",
+  "application/pdf",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.ms-excel",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-powerpoint",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "text/plain",
+  "text/csv",
+  "application/zip",
+  "application/x-zip-compressed",
+];
 
   if (allowedTypes.includes(file.mimetype)) {
     cb(null, true);
@@ -62,6 +75,7 @@ const upload = multer({
   },
 });
 
+
 router.post("/upload/:receiverId", (req, res) => {
   upload.single("media")(req, res, async (uploadError) => {
     if (uploadError) {
@@ -76,6 +90,7 @@ router.post("/upload/:receiverId", (req, res) => {
     let uploadedPath = req.file?.path;
     let compressedPath = null;
     let wasabiKey = null;
+    let localFileName = null;
 
     try {
       const { receiverId } = req.params;
@@ -95,7 +110,7 @@ router.post("/upload/:receiverId", (req, res) => {
 
       if (!req.file) {
         return res.status(400).json({
-          message: "Please select a photo or video.",
+          message: "Please select a file.",
         });
       }
 
@@ -114,62 +129,100 @@ router.post("/upload/:receiverId", (req, res) => {
       }
 
       const isImage = req.file.mimetype.startsWith("image/");
-      const mediaType = isImage ? "image" : "video";
+      const isVideo = req.file.mimetype.startsWith("video/");
 
-      const extension = isImage ? ".webp" : ".mp4";
+      const mediaType = isImage
+        ? "image"
+        : isVideo
+          ? "video"
+          : "file";
 
-      compressedPath = path.join(
-        uploadFolder,
-        `${crypto.randomUUID()}${extension}`
-      );
+      let extension;
 
       if (isImage) {
-        await compressImage(uploadedPath, compressedPath);
+        extension = ".webp";
+      } else if (isVideo) {
+        extension = ".mp4";
       } else {
-        await compressVideo(uploadedPath, compressedPath);
+        extension = path.extname(req.file.originalname).toLowerCase();
       }
 
-      wasabiKey = `media/${mediaType}s/${crypto.randomUUID()}${extension}`;
+      if (isImage || isVideo) {
+        compressedPath = path.join(
+          uploadFolder,
+          `${crypto.randomUUID()}${extension}`,
+        );
 
-      const contentType = isImage ? "image/webp" : "video/mp4";
+        if (isImage) {
+          await compressImage(uploadedPath, compressedPath);
+        } else {
+          await compressVideo(uploadedPath, compressedPath);
+        }
+      } else {
+        compressedPath = uploadedPath;
+      }
 
-      await wasabi.send(
-        new PutObjectCommand({
-          Bucket: process.env.WASABI_BUCKET,
-          Key: wasabiKey,
-          Body: fs.createReadStream(compressedPath),
-          ContentType: contentType,
-        })
-      );
+      const contentType = isImage
+        ? "image/webp"
+        : isVideo
+          ? "video/mp4"
+          : req.file.mimetype;
+
+      if (LOCAL_STORAGE) {
+        localFileName = `${crypto.randomUUID()}${extension}`;
+
+        const localFilePath = path.join(
+          localMediaFolder,
+          localFileName,
+        );
+
+        fs.renameSync(compressedPath, localFilePath);
+        compressedPath = null;
+      } else {
+        wasabiKey = `media/${mediaType}s/${crypto.randomUUID()}${extension}`;
+
+        await wasabi.send(
+          new PutObjectCommand({
+            Bucket: process.env.WASABI_BUCKET,
+            Key: wasabiKey,
+            Body: fs.createReadStream(compressedPath),
+            ContentType: contentType,
+          }),
+        );
+      }
 
       const message = await Message.create({
         sender: myId,
         receiver: receiverId,
         text: "",
         mediaType,
-        mediaKey: wasabiKey,
+        mediaKey: LOCAL_STORAGE ? localFileName : wasabiKey,
         mediaUrl: "",
         mediaName: req.file.originalname,
+        mediaMimeType: req.file.mimetype,
+        mediaSize: req.file.size,
         isRead: false,
       });
 
       const populatedMessage = await Message.findById(message._id)
         .populate("sender", "name username profilePicture")
         .populate("receiver", "name username profilePicture");
-sendPushNotification(receiverId, {
-  title: populatedMessage.sender.name || "New message",
-  body: `Sent you a ${mediaType}`,
-  url: "/",
-}).catch((error) => {
-  console.error("Media push notification failed:", error.message);
-});
+
+      sendPushNotification(receiverId, {
+        title: populatedMessage.sender.name || "New message",
+        body: `Sent you a ${mediaType}`,
+        url: "/",
+      }).catch((error) => {
+        console.error("Media push notification failed:", error.message);
+      });
+
       const io = req.app.get("io");
 
       io.to(`user:${myId}`).emit("new_message", populatedMessage);
       io.to(`user:${receiverId}`).emit("new_message", populatedMessage);
 
       return res.status(201).json({
-        message: "Media sent successfully.",
+        message: "File sent successfully.",
         mediaMessage: populatedMessage,
       });
     } catch (error) {
@@ -183,23 +236,34 @@ sendPushNotification(receiverId, {
             new DeleteObjectCommand({
               Bucket: process.env.WASABI_BUCKET,
               Key: wasabiKey,
-            })
+            }),
           );
         } catch (deleteError) {
           console.error("Wasabi cleanup error:", deleteError.message);
         }
       }
 
+      if (localFileName) {
+        const localFilePath = path.join(localMediaFolder, localFileName);
+
+        if (fs.existsSync(localFilePath)) {
+          fs.unlinkSync(localFilePath);
+        }
+      }
+
       return res.status(500).json({
-        message: "Failed to upload media.",
+        message: "Failed to upload file.",
       });
     } finally {
-      for (const filePath of [uploadedPath, compressedPath]) {
+      for (const filePath of new Set([uploadedPath, compressedPath])) {
         if (filePath && fs.existsSync(filePath)) {
           try {
             fs.unlinkSync(filePath);
           } catch (cleanupError) {
-            console.error("Temporary file cleanup error:", cleanupError.message);
+            console.error(
+              "Temporary file cleanup error:",
+              cleanupError.message,
+            );
           }
         }
       }
@@ -208,101 +272,7 @@ sendPushNotification(receiverId, {
 });
 
 
-// router.post("/upload/:receiverId", (req, res) => {
-//   upload.single("media")(req, res, async (uploadError) => {
-//     if (uploadError) {
-//       return res.status(400).json({
-//         message:
-//           uploadError.code === "LIMIT_FILE_SIZE"
-//             ? "File size must not exceed 50 MB."
-//             : uploadError.message,
-//       });
-//     }
 
-//     let uploadedPath = req.file?.path;
-
-//     try {
-//       const { receiverId } = req.params;
-//       const myId = req.user._id.toString();
-
-//       if (!mongoose.Types.ObjectId.isValid(receiverId)) {
-//         if (uploadedPath) fs.unlinkSync(uploadedPath);
-
-//         return res.status(400).json({
-//           message: "Invalid receiver ID.",
-//         });
-//       }
-
-//       if (receiverId === myId) {
-//         if (uploadedPath) fs.unlinkSync(uploadedPath);
-
-//         return res.status(400).json({
-//           message: "You cannot send media to yourself.",
-//         });
-//       }
-
-//       if (!req.file) {
-//         return res.status(400).json({
-//           message: "Please select a photo or video.",
-//         });
-//       }
-
-//       const connection = await ConnectionRequest.findOne({
-//         status: "accepted",
-//         $or: [
-//           { sender: myId, receiver: receiverId },
-//           { sender: receiverId, receiver: myId },
-//         ],
-//       });
-
-//       if (!connection) {
-//         fs.unlinkSync(uploadedPath);
-
-//         return res.status(403).json({
-//           message: "You are not connected with this user.",
-//         });
-//       }
-
-//       const mediaType = req.file.mimetype.startsWith("image/")
-//         ? "image"
-//         : "video";
-
-//       const message = await Message.create({
-//         sender: myId,
-//         receiver: receiverId,
-//         text: "",
-//         mediaType,
-//         mediaUrl: `/uploads/chat/${req.file.filename}`,
-//         mediaName: req.file.originalname,
-//         isRead: false,
-//       });
-
-//       const populatedMessage = await Message.findById(message._id)
-//         .populate("sender", "name username profilePicture")
-//         .populate("receiver", "name username profilePicture");
-
-//       const io = req.app.get("io");
-
-//       io.to(`user:${myId}`).emit("new_message", populatedMessage);
-//       io.to(`user:${receiverId}`).emit("new_message", populatedMessage);
-
-//       res.status(201).json({
-//         message: "Media sent successfully.",
-//         mediaMessage: populatedMessage,
-//       });
-//     } catch (error) {
-//       console.error("Media upload error:", error);
-
-//       if (uploadedPath && fs.existsSync(uploadedPath)) {
-//         fs.unlinkSync(uploadedPath);
-//       }
-
-//       res.status(500).json({
-//         message: "Failed to upload media.",
-//       });
-//     }
-//   });
-// });
 
 
 router.get("/media/:messageId/url", async (req, res) => {
@@ -316,9 +286,12 @@ router.get("/media/:messageId/url", async (req, res) => {
       });
     }
 
-    // Find the message
     const message = await Message.findById(messageId);
-
+if (!message) {
+  return res.status(404).json({
+    message: "Media not found.",
+  });
+}
     if (!message || !message.mediaKey) {
       return res.status(404).json({
         message: "Media not found.",
@@ -354,9 +327,43 @@ router.get("/media/:messageId/url", async (req, res) => {
         message: "You are not connected with this user.",
       });
     }
+if (LOCAL_STORAGE) {
+  const localFilePath = path.join(
+    localMediaFolder,
+    path.basename(message.mediaKey)
+  );
 
+  if (!fs.existsSync(localFilePath)) {
+    return res.status(404).json({
+      message: "Local media file not found.",
+    });
+  }
+
+  return res.status(200).json({
+    mediaUrl: `http://localhost:5000/uploads/chat/${encodeURIComponent(
+      path.basename(message.mediaKey)
+    )}`,
+    expiresIn: null,
+  });
+}
     const extension = message.mediaType === "image" ? "webp" : "mp4";
+if (LOCAL_STORAGE) {
+  const localFilePath = path.join(
+    localMediaFolder,
+    path.basename(message.mediaKey),
+  );
 
+  if (!fs.existsSync(localFilePath)) {
+    return res.status(404).json({
+      message: "Local media file not found.",
+    });
+  }
+
+  return res.status(200).json({
+    mediaUrl: `/api/messages/media/${message._id}/file`,
+    localStorage: true,
+  });
+}
     const contentType =
       message.mediaType === "image" ? "image/webp" : "video/mp4";
 
@@ -383,7 +390,77 @@ router.get("/media/:messageId/url", async (req, res) => {
     });
   }
 });
+router.get("/media/:messageId/file", async (req, res) => {
+  try {
+    const { messageId } = req.params;
+    const myId = req.user._id.toString();
 
+    if (!LOCAL_STORAGE) {
+      return res.status(400).json({
+        message: "Local storage is disabled.",
+      });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(messageId)) {
+      return res.status(400).json({
+        message: "Invalid message ID.",
+      });
+    }
+
+    const message = await Message.findById(messageId);
+
+    if (!message || !message.mediaKey) {
+      return res.status(404).json({
+        message: "Media not found.",
+      });
+    }
+
+    const isParticipant =
+      message.sender.toString() === myId ||
+      message.receiver.toString() === myId;
+
+    if (!isParticipant) {
+      return res.status(403).json({
+        message: "You are not allowed to access this media.",
+      });
+    }
+
+    const connection = await ConnectionRequest.findOne({
+      status: "accepted",
+      $or: [
+        { sender: message.sender, receiver: message.receiver },
+        { sender: message.receiver, receiver: message.sender },
+      ],
+    });
+
+    if (!connection) {
+      return res.status(403).json({
+        message: "You are not connected with this user.",
+      });
+    }
+
+    const localFilePath = path.join(
+      localMediaFolder,
+      path.basename(message.mediaKey),
+    );
+
+    if (!fs.existsSync(localFilePath)) {
+      return res.status(404).json({
+        message: "Local media file not found.",
+      });
+    }
+
+    res.type(message.mediaType === "image" ? "image/webp" : "video/mp4");
+
+    return res.sendFile(localFilePath);
+  } catch (error) {
+    console.error("Local media error:", error);
+
+    return res.status(500).json({
+      message: "Failed to load local media.",
+    });
+  }
+});
 router.get("/:userId", async (req, res) => {
   try {
     const { userId } = req.params;

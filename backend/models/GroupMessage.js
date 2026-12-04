@@ -24,7 +24,7 @@ const groupMessageSchema = new mongoose.Schema(
 
     mediaType: {
       type: String,
-      enum: ["image", "video", null],
+enum: ["image", "video", "file", null],
       default: null,
     },
 
@@ -42,6 +42,15 @@ const groupMessageSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+    mediaMimeType: {
+  type: String,
+  default: "",
+},
+
+mediaSize: {
+  type: Number,
+  default: 0,
+},
   },
   {
     timestamps: true,

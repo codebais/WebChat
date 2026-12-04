@@ -1,4 +1,3 @@
-
 const express = require("express");
 const mongoose = require("mongoose");
 const Group = require("../models/Group");
@@ -23,10 +22,12 @@ const compressVideo = require("../utils/compressVideo");
 const sendPushNotification = require("../utils/pushNotification");
 
 router.use(authMiddleware);
-
+const LOCAL_STORAGE = process.env.LOCAL_STORAGE === "true";
 const uploadFolder = path.join(__dirname, "../uploads/temp");
 const groupPictureFolder = path.join(__dirname, "../uploads/group-pictures");
+const groupMediaFolder = path.join(__dirname, "../uploads/group-media");
 
+fs.mkdirSync(groupMediaFolder, { recursive: true });
 fs.mkdirSync(uploadFolder, { recursive: true });
 fs.mkdirSync(groupPictureFolder, { recursive: true });
 
@@ -47,7 +48,6 @@ const groupPictureStorage = multer.diskStorage({
     cb(null, `${crypto.randomUUID()}${path.extname(file.originalname)}`);
   },
 });
-
 const fileFilter = (req, file, cb) => {
   const allowedTypes = [
     "image/jpeg",
@@ -56,12 +56,23 @@ const fileFilter = (req, file, cb) => {
     "video/mp4",
     "video/webm",
     "video/quicktime",
+    "application/pdf",
+    "application/msword",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.ms-excel",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.ms-powerpoint",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "text/plain",
+    "text/csv",
+    "application/zip",
+    "application/x-zip-compressed",
   ];
 
   if (allowedTypes.includes(file.mimetype)) {
     cb(null, true);
   } else {
-    cb(new Error("Only JPG, PNG, WEBP and video files are allowed."));
+    cb(new Error("This file type is not supported."));
   }
 };
 
@@ -76,11 +87,7 @@ const upload = multer({
 const groupPictureUpload = multer({
   storage: groupPictureStorage,
   fileFilter: (req, file, cb) => {
-    const allowedTypes = [
-      "image/jpeg",
-      "image/png",
-      "image/webp",
-    ];
+    const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
 
     if (allowedTypes.includes(file.mimetype)) {
       cb(null, true);
@@ -144,9 +151,9 @@ router.post("/", (req, res) => {
 
       const adminId = req.user._id.toString();
 
-      const memberIds = [
-        ...new Set(members.map((id) => id.toString())),
-      ].filter((id) => id !== adminId);
+      const memberIds = [...new Set(members.map((id) => id.toString()))].filter(
+        (id) => id !== adminId,
+      );
 
       if (memberIds.length === 0) {
         return res.status(400).json({
@@ -197,9 +204,7 @@ router.post("/", (req, res) => {
         acceptedIds.add(senderId === adminId ? receiverId : senderId);
       });
 
-      const allConnected = memberIds.every((id) =>
-        acceptedIds.has(id),
-      );
+      const allConnected = memberIds.every((id) => acceptedIds.has(id));
 
       if (!allConnected) {
         return res.status(403).json({
@@ -263,10 +268,7 @@ router.post("/", (req, res) => {
           try {
             fs.unlinkSync(filePath);
           } catch (cleanupError) {
-            console.error(
-              "Group picture cleanup error:",
-              cleanupError.message,
-            );
+            console.error("Group picture cleanup error:", cleanupError.message);
           }
         }
       }
@@ -293,6 +295,134 @@ router.get("/", async (req, res) => {
       message: "Failed to fetch groups",
     });
   }
+});
+
+router.patch("/:groupId", (req, res) => {
+  groupPictureUpload.single("groupPicture")(req, res, async (uploadError) => {
+    if (uploadError) {
+      return res.status(400).json({
+        message: uploadError.message,
+      });
+    }
+
+    let uploadedPath = req.file?.path;
+    let compressedPath = null;
+    let keepPicture = false;
+    try {
+      const { groupId } = req.params;
+      const myId = req.user._id.toString();
+      const { name, description } = req.body;
+
+      if (!mongoose.Types.ObjectId.isValid(groupId)) {
+        return res.status(400).json({
+          message: "Invalid group ID.",
+        });
+      }
+
+      const group = await Group.findById(groupId);
+
+      if (!group) {
+        return res.status(404).json({
+          message: "Group not found.",
+        });
+      }
+
+      if (group.admin.toString() !== myId) {
+        return res.status(403).json({
+          message: "Only the group admin can edit group information.",
+        });
+      }
+
+      if (name !== undefined) {
+        const groupName = name.trim();
+
+        if (!groupName || groupName.length > 50) {
+          return res.status(400).json({
+            message: "Group name must be between 1 and 50 characters.",
+          });
+        }
+
+        group.name = groupName;
+      }
+
+      if (description !== undefined) {
+        const groupDescription = description.trim();
+
+        if (groupDescription.length > 200) {
+          return res.status(400).json({
+            message: "Description cannot exceed 200 characters.",
+          });
+        }
+
+        group.description = groupDescription;
+      }
+
+      let oldPictureKey = "";
+
+      if (req.file) {
+        compressedPath = path.join(
+          groupPictureFolder,
+          `${crypto.randomUUID()}.webp`,
+        );
+
+        await compressImage(uploadedPath, compressedPath);
+
+        oldPictureKey = group.groupPictureKey;
+        group.groupPictureKey = path.basename(compressedPath);
+      }
+
+      await group.save();
+      if (req.file) {
+        keepPicture = true;
+      }
+      if (oldPictureKey) {
+        const oldPicturePath = path.join(
+          groupPictureFolder,
+          path.basename(oldPictureKey),
+        );
+
+        if (fs.existsSync(oldPicturePath)) {
+          fs.unlinkSync(oldPicturePath);
+        }
+      }
+
+      const populatedGroup = await Group.findById(group._id)
+        .populate("admin", "name username profilePicture")
+        .populate("members", "name username profilePicture");
+
+      const io = req.app.get("io");
+
+      if (io) {
+        populatedGroup.members.forEach((member) => {
+          io.to(`user:${member._id}`).emit("updated_group", populatedGroup);
+        });
+      }
+
+      return res.status(200).json({
+        message: "Group updated successfully.",
+        group: populatedGroup,
+      });
+    } catch (error) {
+      console.error("Update group error:", error);
+
+      return res.status(500).json({
+        message: "Failed to update group.",
+      });
+    } finally {
+      for (const filePath of [
+        uploadedPath,
+        keepPicture ? null : compressedPath,
+      ]) {
+        if (filePath && fs.existsSync(filePath)) {
+          try {
+            fs.unlinkSync(filePath);
+          } catch (cleanupError) {
+            console.error("Group picture cleanup error:", cleanupError.message);
+          }
+        }
+      }
+    }
+  });
 });
 
 router.get("/:groupId/messages", async (req, res) => {
@@ -372,8 +502,10 @@ router.post("/:groupId/messages", async (req, res) => {
       text,
     });
 
-    const populatedMessage = await GroupMessage.findById(message._id)
-      .populate("sender", "name username profilePicture");
+    const populatedMessage = await GroupMessage.findById(message._id).populate(
+      "sender",
+      "name username profilePicture",
+    );
 
     group.members.forEach((memberId) => {
       if (memberId.toString() === req.user._id.toString()) return;
@@ -425,21 +557,18 @@ router.post("/:groupId/upload", (req, res) => {
     let uploadedPath = req.file?.path;
     let compressedPath = null;
     let wasabiKey = null;
+    let localFileName = null;
 
     try {
       const { groupId } = req.params;
       const myId = req.user._id.toString();
 
       if (!mongoose.Types.ObjectId.isValid(groupId)) {
-        return res.status(400).json({
-          message: "Invalid group ID.",
-        });
+        return res.status(400).json({ message: "Invalid group ID." });
       }
 
       if (!req.file) {
-        return res.status(400).json({
-          message: "Please select a photo or video.",
-        });
+        return res.status(400).json({ message: "Please select a file." });
       }
 
       const group = await Group.findOne({
@@ -454,41 +583,66 @@ router.post("/:groupId/upload", (req, res) => {
       }
 
       const isImage = req.file.mimetype.startsWith("image/");
-      const mediaType = isImage ? "image" : "video";
-      const extension = isImage ? ".webp" : ".mp4";
+      const isVideo = req.file.mimetype.startsWith("video/");
+      const mediaType = isImage ? "image" : isVideo ? "video" : "file";
 
-      compressedPath = path.join(
-        uploadFolder,
-        `${crypto.randomUUID()}${extension}`,
-      );
+      const extension = isImage
+        ? ".webp"
+        : isVideo
+          ? ".mp4"
+          : path.extname(req.file.originalname).toLowerCase();
 
-      if (isImage) {
-        await compressImage(uploadedPath, compressedPath);
+      if (isImage || isVideo) {
+        compressedPath = path.join(
+          uploadFolder,
+          `${crypto.randomUUID()}${extension}`,
+        );
+
+        if (isImage) {
+          await compressImage(uploadedPath, compressedPath);
+        } else {
+          await compressVideo(uploadedPath, compressedPath);
+        }
       } else {
-        await compressVideo(uploadedPath, compressedPath);
+        compressedPath = uploadedPath;
       }
 
-      wasabiKey = `media/group-${mediaType}s/${crypto.randomUUID()}${extension}`;
+      const contentType = isImage
+        ? "image/webp"
+        : isVideo
+          ? "video/mp4"
+          : req.file.mimetype;
 
-      const contentType = isImage ? "image/webp" : "video/mp4";
+      if (LOCAL_STORAGE) {
+        localFileName = `${crypto.randomUUID()}${extension}`;
 
-      await wasabi.send(
-        new PutObjectCommand({
-          Bucket: process.env.WASABI_BUCKET,
-          Key: wasabiKey,
-          Body: fs.createReadStream(compressedPath),
-          ContentType: contentType,
-        }),
-      );
+        const localFilePath = path.join(groupMediaFolder, localFileName);
+
+        fs.renameSync(compressedPath, localFilePath);
+        compressedPath = null;
+      } else {
+        wasabiKey = `media/group-${mediaType}s/${crypto.randomUUID()}${extension}`;
+
+        await wasabi.send(
+          new PutObjectCommand({
+            Bucket: process.env.WASABI_BUCKET,
+            Key: wasabiKey,
+            Body: fs.createReadStream(compressedPath),
+            ContentType: contentType,
+          }),
+        );
+      }
 
       const groupMessage = await GroupMessage.create({
         group: groupId,
         sender: myId,
         text: "",
         mediaType,
-        mediaKey: wasabiKey,
+        mediaKey: LOCAL_STORAGE ? localFileName : wasabiKey,
         mediaUrl: "",
         mediaName: req.file.originalname,
+        mediaMimeType: req.file.mimetype,
+        mediaSize: req.file.size,
       });
 
       const populatedMessage = await GroupMessage.findById(groupMessage._id)
@@ -535,6 +689,14 @@ router.post("/:groupId/upload", (req, res) => {
           );
         } catch (deleteError) {
           console.error("Wasabi cleanup error:", deleteError.message);
+        }
+      }
+
+      if (localFileName) {
+        const localFilePath = path.join(groupMediaFolder, localFileName);
+
+        if (fs.existsSync(localFilePath)) {
+          fs.unlinkSync(localFilePath);
         }
       }
 
@@ -629,15 +791,26 @@ router.get("/media/:messageId/url", async (req, res) => {
       });
     }
 
-    const isImage = message.mediaType === "image";
-    const extension = isImage ? "webp" : "mp4";
-    const contentType = isImage ? "image/webp" : "video/mp4";
+    if (LOCAL_STORAGE) {
+      return res.status(200).json({
+        mediaUrl: `/api/groups/media/${message._id}/file`,
+        localStorage: true,
+      });
+    }
+
+    const contentType =
+      message.mediaMimeType ||
+      (message.mediaType === "image"
+        ? "image/webp"
+        : message.mediaType === "video"
+          ? "video/mp4"
+          : "application/octet-stream");
 
     const command = new GetObjectCommand({
       Bucket: process.env.WASABI_BUCKET,
       Key: message.mediaKey,
       ResponseContentType: contentType,
-      ResponseContentDisposition: `inline; filename="media.${extension}"`,
+      ResponseContentDisposition: `inline; filename="${path.basename(message.mediaName || "media")}"`,
     });
 
     const signedUrl = await getSignedUrl(wasabi, command, {
@@ -646,6 +819,7 @@ router.get("/media/:messageId/url", async (req, res) => {
 
     return res.status(200).json({
       mediaUrl: signedUrl,
+      localStorage: false,
       expiresIn: 300,
     });
   } catch (error) {
@@ -656,5 +830,69 @@ router.get("/media/:messageId/url", async (req, res) => {
     });
   }
 });
+router.get("/media/:messageId/file", async (req, res) => {
+  try {
+    const { messageId } = req.params;
+    const myId = req.user._id.toString();
 
+    if (!LOCAL_STORAGE) {
+      return res.status(400).json({
+        message: "Local storage is disabled.",
+      });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(messageId)) {
+      return res.status(400).json({
+        message: "Invalid message ID.",
+      });
+    }
+
+    const message = await GroupMessage.findById(messageId);
+
+    if (!message || !message.mediaKey) {
+      return res.status(404).json({
+        message: "Group media not found.",
+      });
+    }
+
+    const group = await Group.findOne({
+      _id: message.group,
+      members: myId,
+    });
+
+    if (!group) {
+      return res.status(403).json({
+        message: "You are not allowed to access this file.",
+      });
+    }
+
+    const localFilePath = path.join(
+      groupMediaFolder,
+      path.basename(message.mediaKey),
+    );
+
+    if (!fs.existsSync(localFilePath)) {
+      return res.status(404).json({
+        message: "Local media file not found.",
+      });
+    }
+
+    res.type(
+      message.mediaMimeType ||
+        (message.mediaType === "image"
+          ? "image/webp"
+          : message.mediaType === "video"
+            ? "video/mp4"
+            : "application/octet-stream"),
+    );
+
+    return res.sendFile(localFilePath);
+  } catch (error) {
+    console.error("Group local media error:", error);
+
+    return res.status(500).json({
+      message: "Failed to load group media.",
+    });
+  }
+});
 module.exports = router;

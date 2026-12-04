@@ -29,7 +29,7 @@ function useChat() {
   const [chatError, setChatError] = useState("");
   const [friendTyping, setFriendTyping] = useState(false);
   const [onlineUsers, setOnlineUsers] = useState([]);
-
+const [isWhisper, setIsWhisper] = useState(false);
   const typingTimeout = useRef(null);
   const messagesContainerRef = useRef(null);
 
@@ -319,13 +319,17 @@ function useChat() {
     loadGroupMedia();
   }, [selectedGroup, groupMessages]);
 
-  useEffect(() => {
-    const token = localStorage.getItem("token");
+useEffect(() => {
+  const token = localStorage.getItem("token");
 
-    if (!token || messages.length === 0) return;
+  if (!token || messages.length === 0) return;
 
-    messages.forEach(async (message) => {
-      if (!message.mediaKey || mediaUrls[message._id]) return;
+  let cancelled = false;
+  const createdUrls = [];
+
+  const loadMedia = async () => {
+    for (const message of messages) {
+      if (!message.mediaKey || mediaUrls[message._id]) continue;
 
       try {
         const response = await fetch(
@@ -343,15 +347,46 @@ function useChat() {
           throw new Error(data.message || "Unable to load media.");
         }
 
-        setMediaUrls((previous) => ({
-          ...previous,
-          [message._id]: data.mediaUrl,
-        }));
+        let mediaUrl = data.mediaUrl;
+
+        if (data.localStorage) {
+          const fileResponse = await fetch(
+            `http://localhost:5000${data.mediaUrl}`,
+            {
+              headers: {
+                Authorization: `Bearer ${token}`,
+              },
+            },
+          );
+
+          if (!fileResponse.ok) {
+            throw new Error("Unable to download local media.");
+          }
+
+          const blob = await fileResponse.blob();
+          mediaUrl = URL.createObjectURL(blob);
+          createdUrls.push(mediaUrl);
+        }
+
+        if (!cancelled) {
+          setMediaUrls((previous) => ({
+            ...previous,
+            [message._id]: mediaUrl,
+          }));
+        }
       } catch (error) {
         console.error("Media loading error:", error.message);
       }
-    });
-  }, [messages, mediaUrls]);
+    }
+  };
+
+  loadMedia();
+
+  return () => {
+    cancelled = true;
+    createdUrls.forEach((url) => URL.revokeObjectURL(url));
+  };
+}, [messages]);
 
   useEffect(() => {
     if (!selectedFriend) return;
@@ -477,7 +512,31 @@ function useChat() {
       socket.off("messages_read", handleMessagesRead);
     };
   }, [selectedFriend, myProfile]);
+useEffect(() => {
+  const handleWhisperViewed = ({ messageIds, expiresAt }) => {
+    setMessages((previous) =>
+      previous.map((message) =>
+        messageIds.includes(message._id)
+          ? { ...message, viewedAt: new Date(), expiresAt }
+          : message,
+      ),
+    );
+  };
 
+  const handleWhisperExpired = ({ messageId }) => {
+    setMessages((previous) =>
+      previous.filter((message) => message._id !== messageId),
+    );
+  };
+
+  socket.on("whisper_viewed", handleWhisperViewed);
+  socket.on("whisper_expired", handleWhisperExpired);
+
+  return () => {
+    socket.off("whisper_viewed", handleWhisperViewed);
+    socket.off("whisper_expired", handleWhisperExpired);
+  };
+}, []);
   useEffect(() => {
     const showError = (data) => {
       setChatError(data.message);
@@ -528,6 +587,36 @@ function useChat() {
       socket.off("new_group", handleNewGroup);
     };
   }, []);
+
+useEffect(() => {
+  const handleUpdatedGroup = async (group) => {
+    const token = localStorage.getItem("token");
+
+    const groupWithPicture = token
+      ? await addGroupPictureUrl(group, token)
+      : group;
+
+    setGroups((previous) =>
+      previous.map((item) =>
+        item._id === groupWithPicture._id
+          ? { ...item, ...groupWithPicture }
+          : item,
+      ),
+    );
+
+    setSelectedGroup((previous) =>
+      previous?._id === groupWithPicture._id
+        ? { ...previous, ...groupWithPicture }
+        : previous,
+    );
+  };
+
+  socket.on("updated_group", handleUpdatedGroup);
+
+  return () => {
+    socket.off("updated_group", handleUpdatedGroup);
+  };
+}, []);
 
   useEffect(() => {
     const handleGroupMessage = (message) => {
@@ -607,36 +696,49 @@ function useChat() {
     }, 1000);
   };
 
-  const handleFileSelect = (e) => {
-    const file = e.target.files[0];
+  
+const handleFileSelect = (e) => {
+  const file = e.target.files[0];
 
-    if (!file) return;
+  if (!file) return;
 
-    const allowedTypes = [
-      "image/jpeg",
-      "image/png",
-      "image/webp",
-      "image/gif",
-      "video/mp4",
-      "video/webm",
-      "video/quicktime",
-    ];
+  const allowedTypes = [
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "image/gif",
+    "video/mp4",
+    "video/webm",
+    "video/quicktime",
+    "application/pdf",
+    "application/msword",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.ms-excel",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.ms-powerpoint",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "text/plain",
+    "text/csv",
+    "application/zip",
+    "application/x-zip-compressed",
+  ];
 
-    if (!allowedTypes.includes(file.type)) {
-      setChatError("Please select a valid photo or video.");
-      e.target.value = "";
-      return;
-    }
+  if (!allowedTypes.includes(file.type)) {
+    setChatError("This file type is not supported.");
+    e.target.value = "";
+    return;
+  }
 
-    if (file.size > 50 * 1024 * 1024) {
-      setChatError("File size must not exceed 50 MB.");
-      e.target.value = "";
-      return;
-    }
+  if (file.size > 50 * 1024 * 1024) {
+    setChatError("File size must not exceed 50 MB.");
+    e.target.value = "";
+    return;
+  }
 
-    setSelectedFile(file);
-    setChatError("");
-  };
+  setSelectedFile(file);
+  setChatError("");
+};
+
 
   const sendMedia = async () => {
     if (!selectedFile || !selectedFriend || uploading) return;
@@ -740,7 +842,55 @@ function useChat() {
       return false;
     }
   };
+const updateGroup = async (groupId, formData) => {
+  const token = localStorage.getItem("token");
 
+  if (!token) {
+    navigate("/login");
+    return false;
+  }
+
+  try {
+    const response = await fetch(
+      `http://localhost:5000/api/groups/${groupId}`,
+      {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+        body: formData,
+      },
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.message || "Failed to update group.");
+    }
+
+    const groupWithPicture = await addGroupPictureUrl(data.group, token);
+
+    setGroups((previous) =>
+      previous.map((group) =>
+        group._id === groupId
+          ? { ...group, ...groupWithPicture }
+          : group,
+      ),
+    );
+
+    setSelectedGroup((previous) =>
+      previous?._id === groupId
+        ? { ...previous, ...groupWithPicture }
+        : previous,
+    );
+
+    setChatError("");
+    return true;
+  } catch (error) {
+    setChatError(error.message);
+    return false;
+  }
+};
   const sendMessage = (e) => {
     e.preventDefault();
 
@@ -758,11 +908,13 @@ function useChat() {
     });
 
     socket.emit("send_message", {
-      receiverId: selectedFriend._id,
-      text: newMessage,
-    });
+  receiverId: selectedFriend._id,
+  text: newMessage,
+  isWhisper,
+});
 
     setNewMessage("");
+    setIsWhisper(false);
     setChatError("");
   };
 
@@ -868,6 +1020,7 @@ function useChat() {
     connections,
     groups,
     createGroup,
+    updateGroup,
     requestCount,
     selectedFriend,
     setSelectedFriend,
@@ -891,6 +1044,8 @@ function useChat() {
     messageStatuses,
     newMessage,
     setNewMessage,
+    isWhisper,
+setIsWhisper,
     loading,
     chatError,
     friendTyping,

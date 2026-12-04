@@ -6,6 +6,7 @@ function DesktopChat({ chat }) {
     myProfile,
     groups,
     createGroup,
+    updateGroup,
     requestCount,
     selectedFriend,
     setSelectedFriend,
@@ -28,6 +29,8 @@ function DesktopChat({ chat }) {
     mediaUrls,
     messageStatuses,
     newMessage,
+    isWhisper,
+setIsWhisper,
     loading,
     chatError,
     friendTyping,
@@ -48,6 +51,13 @@ function DesktopChat({ chat }) {
   const [isDragging, setIsDragging] = useState(false);
   const [previewMedia, setPreviewMedia] = useState(null);
   const [showGroupModal, setShowGroupModal] = useState(false);
+  const [showGroupInfo, setShowGroupInfo] = useState(false);
+  const [showEditGroup, setShowEditGroup] = useState(false);
+  const [editGroupName, setEditGroupName] = useState("");
+  const [editGroupDescription, setEditGroupDescription] = useState("");
+  const [editGroupPicture, setEditGroupPicture] = useState(null);
+  const [editGroupPicturePreview, setEditGroupPicturePreview] = useState("");
+  const [groupUpdating, setGroupUpdating] = useState(false);
   const [groupName, setGroupName] = useState("");
   const [selectedMembers, setSelectedMembers] = useState([]);
   const [groupPicture, setGroupPicture] = useState(null);
@@ -57,7 +67,9 @@ function DesktopChat({ chat }) {
   const displayedMessages = selectedGroup ? groupMessages : messages;
   const currentFile = selectedGroup ? groupSelectedFile : selectedFile;
   const currentUploading = selectedGroup ? groupUploading : uploading;
-
+  const isGroupAdmin =
+    (selectedGroup?.admin?._id || selectedGroup?.admin)?.toString() ===
+    myProfile?._id?.toString();
   const handleAttachmentChange = (e) => {
     const file = e.target.files?.[0] || null;
 
@@ -440,7 +452,15 @@ function DesktopChat({ chat }) {
         <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[#111B21]">
           {selectedFriend || selectedGroup ? (
             <>
-              <header className="flex h-[72px] shrink-0 items-center gap-3 border-b border-[#2A3942] bg-[#202C33] px-6">
+              <header
+                onClick={() => {
+                  if (selectedGroup) setShowGroupInfo(true);
+                }}
+                className={`flex h-[72px] shrink-0 items-center gap-3 border-b border-[#2A3942] bg-[#202C33] px-6 ${
+                  selectedGroup ? "cursor-pointer hover:bg-[#26343D]" : ""
+                }`}
+              >
+                {" "}
                 <div
                   className={`flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 ${
                     selectedGroup
@@ -485,7 +505,6 @@ function DesktopChat({ chat }) {
                     selectedFriend?.name?.charAt(0).toUpperCase()
                   )}
                 </div>
-
                 <div className="min-w-0">
                   <h2 className="truncate font-semibold">
                     {selectedGroup ? selectedGroup.name : selectedFriend.name}
@@ -557,75 +576,146 @@ function DesktopChat({ chat }) {
                           )}
 
                           {!selectedGroup &&
-                            message.mediaType &&
+                            message.mediaType === "image" &&
                             (mediaUrls?.[message._id] ? (
-                              message.mediaType === "image" ? (
-                                <img
-                                  src={mediaUrls[message._id]}
-                                  alt="Shared photo"
-                                  onClick={() =>
-                                    setPreviewMedia({
-                                      type: "image",
-                                      url: mediaUrls[message._id],
-                                    })
-                                  }
-                                  className="max-h-72 max-w-full cursor-pointer rounded-lg object-contain"
-                                />
-                              ) : (
-                                <video
-                                  src={mediaUrls[message._id]}
-                                  controls
-                                  preload="metadata"
-                                  onClick={() =>
-                                    setPreviewMedia({
-                                      type: "video",
-                                      url: mediaUrls[message._id],
-                                    })
-                                  }
-                                  className="max-h-72 max-w-full cursor-pointer rounded-lg"
-                                />
-                              )
+                              <img
+                                src={mediaUrls[message._id]}
+                                alt="Shared image"
+                                className="max-w-full rounded-lg"
+                              />
                             ) : (
-                              <p className="text-xs text-[#8696A0]">
-                                Loading media...
-                              </p>
+                              <p>Loading media...</p>
                             ))}
 
+                          {!selectedGroup &&
+                            message.mediaType === "video" &&
+                            (mediaUrls?.[message._id] ? (
+                              <video
+                                src={mediaUrls[message._id]}
+                                controls
+                                className="max-w-full rounded-lg"
+                              />
+                            ) : (
+                              <p>Loading media...</p>
+                            ))}
+
+                          {!selectedGroup && message.mediaType === "file" && (
+                            <div className="mt-2 flex min-w-[220px] max-w-xs items-center gap-3 rounded-lg bg-[#2A3942] p-3">
+                              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[#075E54] text-xs font-bold text-white">
+                                {message.mediaName
+                                  ?.split(".")
+                                  .pop()
+                                  ?.toUpperCase() || "FILE"}
+                              </div>
+
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-sm font-medium">
+                                  {message.mediaName || "Shared file"}
+                                </p>
+                                <p className="mt-1 text-xs text-[#AEBAC1]">
+                                  {message.mediaSize
+                                    ? `${(message.mediaSize / (1024 * 1024)).toFixed(2)} MB`
+                                    : "Document"}
+                                </p>
+
+                                {mediaUrls?.[message._id] && (
+                                  <a
+                                    href={mediaUrls[message._id]}
+                                    download={
+                                      message.mediaName || "shared-file"
+                                    }
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="mt-2 inline-block text-xs font-semibold text-[#00A884] hover:underline"
+                                  >
+                                    Download file
+                                  </a>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
                           {selectedGroup &&
-                            message.mediaType &&
+                            message.mediaType === "image" &&
                             (groupMediaUrls?.[message._id] ? (
-                              message.mediaType === "image" ? (
-                                <img
-                                  src={groupMediaUrls[message._id]}
-                                  alt={message.mediaName || "Group image"}
-                                  onClick={() =>
-                                    setPreviewMedia({
-                                      type: "image",
-                                      url: groupMediaUrls[message._id],
-                                    })
-                                  }
-                                  className="mt-2 max-h-64 max-w-xs cursor-pointer rounded-lg object-contain"
-                                />
-                              ) : (
-                                <video
-                                  src={groupMediaUrls[message._id]}
-                                  controls
-                                  preload="metadata"
-                                  onClick={() =>
-                                    setPreviewMedia({
-                                      type: "video",
-                                      url: groupMediaUrls[message._id],
-                                    })
-                                  }
-                                  className="mt-2 max-h-64 max-w-xs cursor-pointer rounded-lg"
-                                />
-                              )
+                              <img
+                                src={groupMediaUrls[message._id]}
+                                alt={message.mediaName || "Group image"}
+                                onClick={() =>
+                                  setPreviewMedia({
+                                    type: "image",
+                                    url: groupMediaUrls[message._id],
+                                  })
+                                }
+                                className="mt-2 max-h-64 max-w-xs cursor-pointer rounded-lg object-contain"
+                              />
                             ) : (
                               <p className="mt-2 text-sm text-gray-400">
                                 Loading media...
                               </p>
                             ))}
 
+                          {selectedGroup &&
+                            message.mediaType === "video" &&
+                            (groupMediaUrls?.[message._id] ? (
+                              <video
+                                src={groupMediaUrls[message._id]}
+                                controls
+                                preload="metadata"
+                                onClick={() =>
+                                  setPreviewMedia({
+                                    type: "video",
+                                    url: groupMediaUrls[message._id],
+                                  })
+                                }
+                                className="mt-2 max-h-64 max-w-xs cursor-pointer rounded-lg"
+                              />
+                            ) : (
+                              <p className="mt-2 text-sm text-gray-400">
+                                Loading media...
+                              </p>
+                            ))}
+
+                          {selectedGroup && message.mediaType === "file" && (
+                            <div className="mt-2 flex min-w-[220px] max-w-xs items-center gap-3 rounded-lg bg-[#2A3942] p-3">
+                              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[#075E54] text-xs font-bold text-white">
+                                {message.mediaName
+                                  ?.split(".")
+                                  .pop()
+                                  ?.toUpperCase() || "FILE"}
+                              </div>
+
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-sm font-medium">
+                                  {message.mediaName || "Shared file"}
+                                </p>
+                                <p className="mt-1 text-xs text-[#AEBAC1]">
+                                  {message.mediaSize
+                                    ? `${(message.mediaSize / (1024 * 1024)).toFixed(2)} MB`
+                                    : "Document"}
+                                </p>
+
+                                {groupMediaUrls?.[message._id] && (
+                                  <a
+                                    href={groupMediaUrls[message._id]}
+                                    download={
+                                      message.mediaName || "shared-file"
+                                    }
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="mt-2 inline-block text-xs font-semibold text-[#00A884] hover:underline"
+                                  >
+                                    Download file
+                                  </a>
+                                )}
+                              </div>
+                            </div>
+                          )}
+{!selectedGroup && message.isWhisper && (
+  <div className="mb-2 text-xs font-semibold text-[#8DE2C8]">
+    Whisper
+  </div>
+)}
                           {message.text && (
                             <p className="whitespace-pre-wrap text-sm">
                               {message.text}
@@ -704,12 +794,24 @@ function DesktopChat({ chat }) {
                     </button>
                   </div>
                 )}
-
+{!selectedGroup && (
+  <button
+    type="button"
+    onClick={() => setIsWhisper((previous) => !previous)}
+    className={`self-start rounded-full px-3 py-1.5 text-xs font-medium transition ${
+      isWhisper
+        ? "bg-[#00A884] text-white"
+        : "bg-[#2A3942] text-gray-300 hover:bg-[#354650]"
+    }`}
+  >
+    {isWhisper ? "Whisper Mode ON" : "Enable Whisper Mode"}
+  </button>
+)}
                 <div className="flex items-center gap-3">
                   <label className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#2A3942] text-[#00A884] hover:bg-[#354650]">
                     <input
                       type="file"
-                      accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime"
+                      accept="image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip"
                       className="hidden"
                       onChange={handleAttachmentChange}
                     />
@@ -782,6 +884,253 @@ function DesktopChat({ chat }) {
           )}
         </main>
       </div>
+      {showGroupInfo && selectedGroup && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70 p-4">
+          <div className="w-full max-w-md overflow-hidden rounded-2xl border border-[#2A3942] bg-[#202C33]">
+            <div className="flex items-center justify-between border-b border-[#2A3942] p-5">
+<div className="flex items-center gap-3">
+  
+  <h2 className="text-lg font-semibold">Group Info</h2>
+
+  {isGroupAdmin && (
+    <button
+      type="button"
+      onClick={() => {
+        setEditGroupName(selectedGroup.name || "");
+        setEditGroupDescription(selectedGroup.description || "");
+        setEditGroupPicture(null);
+        setEditGroupPicturePreview(selectedGroup.groupPictureUrl || "");
+        setShowEditGroup(true);
+      }}
+      className="rounded-lg bg-[#075E54] px-3 py-1.5 text-sm hover:bg-[#087568]"
+    >
+      Edit
+    </button>
+  )}
+</div>
+              <button
+                type="button"
+                onClick={() => setShowGroupInfo(false)}
+                className="text-2xl text-[#8696A0] hover:text-white"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="max-h-[75vh] overflow-y-auto p-6">
+              <div className="flex flex-col items-center">
+                <div className="flex h-28 w-28 items-center justify-center overflow-hidden rounded-full bg-[#075E54] text-3xl font-semibold">
+                  {selectedGroup.groupPictureUrl ? (
+                    <img
+                      src={selectedGroup.groupPictureUrl}
+                      alt={selectedGroup.name}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    selectedGroup.name?.charAt(0).toUpperCase()
+                  )}
+                </div>
+
+                <h3 className="mt-4 text-xl font-semibold">
+                  {selectedGroup.name}
+                </h3>
+
+                <p className="mt-1 text-sm text-[#8696A0]">
+                  {selectedGroup.members?.length || 0} members
+                </p>
+              </div>
+
+              <div className="mt-6 rounded-xl bg-[#2A3942] p-4">
+                <p className="mb-2 text-xs font-semibold uppercase text-[#00A884]">
+                  Description
+                </p>
+                <p className="text-sm text-[#E9EDEF]">
+                  {selectedGroup.description || "No group description"}
+                </p>
+              </div>
+
+              <div className="mt-6">
+                <h3 className="mb-3 font-semibold">Members</h3>
+
+                <div className="space-y-3">
+                  {selectedGroup.members?.map((member) => (
+                    <div
+                      key={member._id || member}
+                      className="flex items-center gap-3 rounded-lg p-2"
+                    >
+                      <div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-[#075E54] font-semibold">
+                        {member.profilePicture ? (
+                          <img
+                            src={getPhoto(member.profilePicture)}
+                            alt={member.name}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          member.username?.charAt(0).toUpperCase() || "U"
+                        )}
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium">
+                          {member.name || "Member"}
+                        </p>
+                        <p className="text-xs text-[#8696A0]">
+                          @{member.username || "user"}
+                        </p>
+                      </div>
+
+                      {(selectedGroup.admin?._id || selectedGroup.admin) ===
+                        (member._id || member) && (
+                        <span className="text-xs font-medium text-[#00A884]">
+                          Admin
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {showEditGroup && selectedGroup && (
+  <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-4">
+    <form
+      onSubmit={async (e) => {
+        e.preventDefault();
+
+        if (!editGroupName.trim()) return;
+
+        const formData = new FormData();
+        formData.append("name", editGroupName.trim());
+        formData.append("description", editGroupDescription.trim());
+
+        if (editGroupPicture) {
+          formData.append("groupPicture", editGroupPicture);
+        }
+
+        setGroupUpdating(true);
+
+        const success = await updateGroup(selectedGroup._id, formData);
+
+        setGroupUpdating(false);
+
+        if (success) {
+          setShowEditGroup(false);
+        }
+      }}
+      className="w-full max-w-md overflow-hidden rounded-2xl border border-[#2A3942] bg-[#202C33]"
+    >
+      <div className="flex items-center justify-between border-b border-[#2A3942] p-5">
+        <h2 className="text-lg font-semibold">Edit Group</h2>
+
+        <button
+          type="button"
+          onClick={() => setShowEditGroup(false)}
+          className="text-2xl text-[#8696A0] hover:text-white"
+        >
+          ×
+        </button>
+      </div>
+
+      <div className="space-y-4 p-5">
+        <div className="flex flex-col items-center">
+          <div className="h-24 w-24 overflow-hidden rounded-full bg-[#075E54]">
+            {editGroupPicturePreview ? (
+              <img
+                src={editGroupPicturePreview}
+                alt="Group"
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center text-3xl">
+                {editGroupName.charAt(0).toUpperCase()}
+              </div>
+            )}
+          </div>
+
+          <label className="mt-3 cursor-pointer text-sm text-[#00A884]">
+            Change group picture
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+
+                if (!file) return;
+
+                if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+                  alert("Please select a JPG, PNG or WEBP image.");
+                  e.target.value = "";
+                  return;
+                }
+
+                if (file.size > 5 * 1024 * 1024) {
+                  alert("Image size must be less than 5 MB.");
+                  e.target.value = "";
+                  return;
+                }
+
+                setEditGroupPicture(file);
+                setEditGroupPicturePreview(URL.createObjectURL(file));
+              }}
+            />
+          </label>
+        </div>
+
+        <div>
+          <label className="mb-2 block text-sm text-[#8696A0]">
+            Group name
+          </label>
+          <input
+            type="text"
+            maxLength={50}
+            required
+            value={editGroupName}
+            onChange={(e) => setEditGroupName(e.target.value)}
+            className="w-full rounded-lg border border-[#3B4A54] bg-[#2A3942] px-3 py-2 text-white outline-none focus:border-[#00A884]"
+          />
+        </div>
+
+        <div>
+          <label className="mb-2 block text-sm text-[#8696A0]">
+            Description
+          </label>
+          <textarea
+            maxLength={200}
+            rows={3}
+            value={editGroupDescription}
+            onChange={(e) => setEditGroupDescription(e.target.value)}
+            placeholder="Add a group description..."
+            className="w-full resize-none rounded-lg border border-[#3B4A54] bg-[#2A3942] px-3 py-2 text-white outline-none focus:border-[#00A884]"
+          />
+          <p className="mt-1 text-right text-xs text-[#8696A0]">
+            {editGroupDescription.length}/200
+          </p>
+        </div>
+      </div>
+
+      <div className="flex justify-end gap-3 border-t border-[#2A3942] p-5">
+        <button
+          type="button"
+          onClick={() => setShowEditGroup(false)}
+          className="rounded-lg px-4 py-2 text-sm text-[#8696A0] hover:bg-[#2A3942]"
+        >
+          Cancel
+        </button>
+
+        <button
+          type="submit"
+          disabled={groupUpdating || !editGroupName.trim()}
+          className="rounded-lg bg-[#00A884] px-5 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {groupUpdating ? "Saving..." : "Save"}
+        </button>
+      </div>
+    </form>
+  </div>
+)}
       {previewMedia && (
         <div
           className="fixed inset-0 z-[100] flex items-center justify-center bg-black/95 p-4"

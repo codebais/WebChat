@@ -127,8 +127,7 @@ socket.emit("online_users", Array.from(onlineUsers));
 
   socket.on("send_message", async (data) => {
   try {
-    const { receiverId, text } = data;
-
+const { receiverId, text, isWhisper } = data;
     if (!mongoose.Types.ObjectId.isValid(receiverId)) return;
     if (!text || !text.trim() || text.length > 5000) return;
     if (receiverId === socket.userId.toString()) return;
@@ -143,20 +142,24 @@ socket.emit("online_users", Array.from(onlineUsers));
 
     if (!connection) return;
 
-    const message = await Message.create({
-      sender: socket.userId,
-      receiver: receiverId,
-      text: text.trim(),
-      isRead: false,
-    });
+   const message = await Message.create({
+  sender: socket.userId,
+  receiver: receiverId,
+  text: text.trim(),
+  isRead: false,
+  isWhisper: isWhisper === true,
+  viewedAt: null,
+  expiresAt: null,
+});
 
     const populatedMessage = await Message.findById(message._id)
       .populate("sender", "name username profilePicture")
       .populate("receiver", "name username profilePicture");
 sendPushNotification(receiverId, {
   title: populatedMessage.sender.name || "New message",
-  body: text.trim().slice(0, 100),
-  url: "/",
+body: isWhisper
+  ? "Sent you a Whisper message"
+  : text.trim().slice(0, 100),  url: "/",
 }).catch((error) => {
   console.error("Push notification failed:", error.message);
 });
@@ -197,7 +200,65 @@ socket.on("mark_messages_read", async (data) => {
     });
 
     if (!connection) return;
+const whisperMessages = await Message.find({
+  sender: senderId,
+  receiver: socket.userId,
+  isWhisper: true,
+  viewedAt: null,
+}).select("_id");
 
+if (whisperMessages.length > 0) {
+  const viewedAt = new Date();
+  const expiresAt = new Date(viewedAt.getTime() + 30 * 1000);
+
+  const messageIds = whisperMessages.map((message) =>
+    message._id.toString()
+  );
+
+  await Message.updateMany(
+    {
+      _id: { $in: messageIds },
+      viewedAt: null,
+    },
+    {
+      $set: {
+        viewedAt,
+        expiresAt,
+      },
+    }
+  );
+
+  const whisperData = {
+    messageIds,
+    expiresAt,
+  };
+
+  io.to(`user:${senderId}`).emit("whisper_viewed", whisperData);
+  io.to(`user:${socket.userId}`).emit("whisper_viewed", whisperData);
+  whisperMessages.forEach((message) => {
+  setTimeout(async () => {
+    try {
+      const expiredMessage = await Message.findOneAndDelete({
+        _id: message._id,
+        isWhisper: true,
+        expiresAt: { $lte: new Date() },
+      });
+
+      if (expiredMessage) {
+        io.to(`user:${senderId}`).emit("whisper_expired", {
+          messageId: message._id.toString(),
+        });
+
+        io.to(`user:${socket.userId}`).emit("whisper_expired", {
+          messageId: message._id.toString(),
+        });
+      }
+    } catch (error) {
+      console.error("Whisper deletion error:", error.message);
+    }
+  }, 30 * 1000);
+});
+}
     const result = await Message.updateMany(
       {
         sender: senderId,
