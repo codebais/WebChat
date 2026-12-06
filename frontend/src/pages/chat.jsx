@@ -3,11 +3,17 @@ import { useEffect, useState } from "react";
 import DesktopChat from "../components/DesktopChat";
 import MobileChat from "../components/MobileChat";
 import useChat from "../hooks/useChat";
-
+import { syncPushSubscription } from "../utils/pushNotifications";
 function Chat() {
   const [isMobile, setIsMobile] = useState(false);
   const chat = useChat();
+useEffect(() => {
+  if (!localStorage.getItem("token")) return;
 
+  syncPushSubscription().catch((error) => {
+    console.error("Push sync failed:", error.message);
+  });
+}, []);
   useEffect(() => {
     const mediaQuery = window.matchMedia("(max-width: 768px)");
 

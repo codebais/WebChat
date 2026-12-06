@@ -1,7 +1,7 @@
 
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-
+import { disablePushNotifications } from "../utils/pushNotifications";
 function MyProfile() {
   const navigate = useNavigate();
 
@@ -45,13 +45,19 @@ function MyProfile() {
 
   fetchProfile();
 }, []);
-  function handleLogout() {
-    localStorage.removeItem("token");
-    localStorage.removeItem("email");
-    localStorage.removeItem("username");
-
-    navigate("/login", { replace: true });
+ async function handleLogout() {
+  try {
+    await disablePushNotifications();
+  } catch (error) {
+    console.error("Unable to unsubscribe notifications:", error.message);
   }
+
+  localStorage.removeItem("token");
+  localStorage.removeItem("email");
+  localStorage.removeItem("username");
+
+  navigate("/login", { replace: true });
+}
 
 
 

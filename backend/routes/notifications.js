@@ -6,7 +6,17 @@ const authMiddleware = require("../middleware/authMiddleware");
 const router = express.Router();
 
 router.use(authMiddleware);
+router.get("/public-key", (req, res) => {
+  const publicKey = process.env.VAPID_PUBLIC_KEY;
 
+  if (!publicKey) {
+    return res.status(503).json({
+      message: "Push notifications are not configured on the server.",
+    });
+  }
+
+  res.status(200).json({ publicKey });
+});
 router.post("/subscribe", async (req, res) => {
   try {
     const { endpoint, keys } = req.body;

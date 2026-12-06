@@ -6,10 +6,7 @@ const fs = require("fs");
 const crypto = require("crypto");
 const wasabi = require("../config/wasabi");
 
-const {
-  PutObjectCommand,
-  GetObjectCommand,
-} = require("@aws-sdk/client-s3");
+const { PutObjectCommand, GetObjectCommand } = require("@aws-sdk/client-s3");
 
 const { getSignedUrl } = require("@aws-sdk/s3-request-presigner");
 const compressImage = require("../utils/compressImage");
@@ -21,7 +18,6 @@ const sendPushNotification = require("../utils/pushNotification");
 const router = express.Router();
 const LOCAL_STORAGE = process.env.LOCAL_STORAGE === "true";
 router.use(authMiddleware);
-
 
 const uploadFolder = path.join(__dirname, "../uploads/temp");
 const localMediaFolder = path.join(__dirname, "../uploads/chat");
@@ -40,25 +36,25 @@ const storage = multer.diskStorage({
 });
 
 const fileFilter = (req, file, cb) => {
- const allowedTypes = [
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "video/mp4",
-  "video/webm",
-  "video/quicktime",
-  "application/pdf",
-  "application/msword",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  "application/vnd.ms-excel",
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  "application/vnd.ms-powerpoint",
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-  "text/plain",
-  "text/csv",
-  "application/zip",
-  "application/x-zip-compressed",
-];
+  const allowedTypes = [
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "video/mp4",
+    "video/webm",
+    "video/quicktime",
+    "application/pdf",
+    "application/msword",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.ms-excel",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.ms-powerpoint",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "text/plain",
+    "text/csv",
+    "application/zip",
+    "application/x-zip-compressed",
+  ];
 
   if (allowedTypes.includes(file.mimetype)) {
     cb(null, true);
@@ -74,7 +70,6 @@ const upload = multer({
     fileSize: 50 * 1024 * 1024,
   },
 });
-
 
 router.post("/upload/:receiverId", (req, res) => {
   upload.single("media")(req, res, async (uploadError) => {
@@ -131,11 +126,7 @@ router.post("/upload/:receiverId", (req, res) => {
       const isImage = req.file.mimetype.startsWith("image/");
       const isVideo = req.file.mimetype.startsWith("video/");
 
-      const mediaType = isImage
-        ? "image"
-        : isVideo
-          ? "video"
-          : "file";
+      const mediaType = isImage ? "image" : isVideo ? "video" : "file";
 
       let extension;
 
@@ -171,10 +162,7 @@ router.post("/upload/:receiverId", (req, res) => {
       if (LOCAL_STORAGE) {
         localFileName = `${crypto.randomUUID()}${extension}`;
 
-        const localFilePath = path.join(
-          localMediaFolder,
-          localFileName,
-        );
+        const localFilePath = path.join(localMediaFolder, localFileName);
 
         fs.renameSync(compressedPath, localFilePath);
         compressedPath = null;
@@ -211,7 +199,7 @@ router.post("/upload/:receiverId", (req, res) => {
       sendPushNotification(receiverId, {
         title: populatedMessage.sender.name || "New message",
         body: `Sent you a ${mediaType}`,
-        url: "/",
+        url: "/chat",
       }).catch((error) => {
         console.error("Media push notification failed:", error.message);
       });
@@ -271,10 +259,6 @@ router.post("/upload/:receiverId", (req, res) => {
   });
 });
 
-
-
-
-
 router.get("/media/:messageId/url", async (req, res) => {
   try {
     const { messageId } = req.params;
@@ -287,11 +271,11 @@ router.get("/media/:messageId/url", async (req, res) => {
     }
 
     const message = await Message.findById(messageId);
-if (!message) {
-  return res.status(404).json({
-    message: "Media not found.",
-  });
-}
+    if (!message) {
+      return res.status(404).json({
+        message: "Media not found.",
+      });
+    }
     if (!message || !message.mediaKey) {
       return res.status(404).json({
         message: "Media not found.",
@@ -327,43 +311,43 @@ if (!message) {
         message: "You are not connected with this user.",
       });
     }
-if (LOCAL_STORAGE) {
-  const localFilePath = path.join(
-    localMediaFolder,
-    path.basename(message.mediaKey)
-  );
+    if (LOCAL_STORAGE) {
+      const localFilePath = path.join(
+        localMediaFolder,
+        path.basename(message.mediaKey),
+      );
 
-  if (!fs.existsSync(localFilePath)) {
-    return res.status(404).json({
-      message: "Local media file not found.",
-    });
-  }
+      if (!fs.existsSync(localFilePath)) {
+        return res.status(404).json({
+          message: "Local media file not found.",
+        });
+      }
 
-  return res.status(200).json({
-    mediaUrl: `http://localhost:5000/uploads/chat/${encodeURIComponent(
-      path.basename(message.mediaKey)
-    )}`,
-    expiresIn: null,
-  });
-}
+      return res.status(200).json({
+        mediaUrl: `http://localhost:5000/uploads/chat/${encodeURIComponent(
+          path.basename(message.mediaKey),
+        )}`,
+        expiresIn: null,
+      });
+    }
     const extension = message.mediaType === "image" ? "webp" : "mp4";
-if (LOCAL_STORAGE) {
-  const localFilePath = path.join(
-    localMediaFolder,
-    path.basename(message.mediaKey),
-  );
+    if (LOCAL_STORAGE) {
+      const localFilePath = path.join(
+        localMediaFolder,
+        path.basename(message.mediaKey),
+      );
 
-  if (!fs.existsSync(localFilePath)) {
-    return res.status(404).json({
-      message: "Local media file not found.",
-    });
-  }
+      if (!fs.existsSync(localFilePath)) {
+        return res.status(404).json({
+          message: "Local media file not found.",
+        });
+      }
 
-  return res.status(200).json({
-    mediaUrl: `/api/messages/media/${message._id}/file`,
-    localStorage: true,
-  });
-}
+      return res.status(200).json({
+        mediaUrl: `/api/messages/media/${message._id}/file`,
+        localStorage: true,
+      });
+    }
     const contentType =
       message.mediaType === "image" ? "image/webp" : "video/mp4";
 

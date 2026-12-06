@@ -513,8 +513,7 @@ router.post("/:groupId/messages", async (req, res) => {
       sendPushNotification(memberId, {
         title: group.name,
         body: `${populatedMessage.sender.name}: ${text}`.slice(0, 100),
-        url: "/",
-      }).catch((error) => {
+url: "/chat",      }).catch((error) => {
         console.error("Group push notification failed:", error.message);
       });
     });

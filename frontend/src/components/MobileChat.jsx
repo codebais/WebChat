@@ -1,4 +1,4 @@
-
+import { enablePushNotifications } from "../utils/pushNotifications";
 function MobileChat({ chat }) {
   const {
     navigate,
@@ -35,7 +35,19 @@ function MobileChat({ chat }) {
                 Your conversations
               </p>
             </div>
-
+<button
+  onClick={async () => {
+    try {
+      await enablePushNotifications();
+      alert("Notifications enabled successfully!");
+    } catch (error) {
+      alert(error.message);
+    }
+  }}
+  className="rounded-full bg-[#075E54] px-3 py-2 text-xs font-medium text-white"
+>
+  Enable Notifications
+</button>
             <button
               onClick={() => navigate("/my-profile")}
               className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-full border-2 border-[#00A884] bg-[#075E54] font-semibold"

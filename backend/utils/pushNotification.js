@@ -2,13 +2,31 @@
 const webpush = require("web-push");
 const PushSubscription = require("../models/PushSubscription");
 
-webpush.setVapidDetails(
-  process.env.VAPID_SUBJECT,
-  process.env.VAPID_PUBLIC_KEY,
-  process.env.VAPID_PRIVATE_KEY
+const {
+  VAPID_SUBJECT,
+  VAPID_PUBLIC_KEY,
+  VAPID_PRIVATE_KEY,
+} = process.env;
+
+const isConfigured = Boolean(
+  VAPID_SUBJECT && VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY
 );
 
+if (isConfigured) {
+  webpush.setVapidDetails(
+    VAPID_SUBJECT,
+    VAPID_PUBLIC_KEY,
+    VAPID_PRIVATE_KEY
+  );
+} else {
+  console.warn(
+    "Push notifications disabled: set VAPID_SUBJECT, VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY in .env"
+  );
+}
+
 const sendPushNotification = async (userId, payload) => {
+  if (!isConfigured) return;
+
   const subscriptions = await PushSubscription.find({ user: userId });
 
   console.log("Push notification target:", userId.toString());
@@ -27,10 +45,17 @@ const sendPushNotification = async (userId, payload) => {
             endpoint: subscription.endpoint,
             keys: subscription.keys,
           },
-          JSON.stringify(payload)
+          JSON.stringify(payload),
+          {
+            urgency: "high",
+            TTL: 60 * 60 * 24,
+          }
         );
 
-        console.log("Push notification sent successfully:", response.statusCode);
+        console.log(
+          "Push notification sent successfully:",
+          response.statusCode
+        );
       } catch (error) {
         console.error("Push notification delivery failed:", {
           statusCode: error.statusCode,

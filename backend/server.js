@@ -159,7 +159,7 @@ sendPushNotification(receiverId, {
   title: populatedMessage.sender.name || "New message",
 body: isWhisper
   ? "Sent you a Whisper message"
-  : text.trim().slice(0, 100),  url: "/",
+  : text.trim().slice(0, 100),  url: "/chat",
 }).catch((error) => {
   console.error("Push notification failed:", error.message);
 });
