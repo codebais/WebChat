@@ -1,306 +1,249 @@
-# WebChat Application
+# WebChat 💬
 
-Welcome to **WebChat**! This is a real-time chat application where users
-can connect with friends and exchange messages, photos, and videos.
+**WebChat** is a real-time messaging application built using the MERN stack. It provides a platform where users can connect with people, exchange messages, share media, and communicate through individual and group conversations.
 
-This README explains what the project does, which technologies it uses,
-and how to run it on your computer.
+The application focuses on providing a smooth and interactive messaging experience with features such as real-time communication, read receipts, self-destructing messages, online presence, and browser push notifications.
 
-## 1. What can you do with WebChat?
+## ✨ Features
 
--   Create an account and log in.
--   Verify your email using an OTP.
--   Set up your profile with a username, bio, date of birth, and profile
-    picture.
--   Find other users and send connection requests.
--   Accept connection requests and start chatting.
--   Send and receive messages instantly.
--   See when a friend is online or offline.
--   See when someone is typing.
--   See read receipts for messages.
--   Share photos and videos in a chat.
--   View shared videos in the chat.
+### 🔐 1. Authentication & User Profile
+- User registration and login.
+- Email-based OTP verification during signup.
+- Secure password handling.
+- JWT-based authentication.
+- Profile setup with profile picture, username, date of birth, and bio.
+- View and manage profile information.
 
-## 2. Technologies used
+### 👥 2. Connections
+- Discover and search for other users.
+- Send connection requests.
+- Accept or reject incoming requests.
+- Manage personal connections.
 
-Here is a simple explanation of the main technologies used in this
-project.
+### 💬 3. One-to-One Messaging
+- Real-time messaging using Socket.IO.
+- Instant message delivery.
+- Online and offline user status.
+- Live typing indicators.
+- Message read receipts.
+- Image and media sharing.
 
-  Technology     What it is used for
-  -------------- ----------------------------------------------------
-  React          Builds the screens and buttons users interact with
-  Vite           Runs the React frontend during development
-  Tailwind CSS   Styles the application
-  Node.js        Runs the backend JavaScript code
-  Express.js     Creates backend API routes
-  MongoDB        Stores users, connections, and messages
-  Mongoose       Helps the backend work with MongoDB
-  Socket.IO      Sends messages and updates instantly
-  JWT            Helps protect routes and identify logged-in users
-  Nodemailer     Sends OTP emails
-  Multer         Receives uploaded files
-  Sharp          Compresses images
-  FFmpeg         Compresses videos
-  Wasabi         Stores compressed photos and videos online
+### 👨‍👩‍👧‍👦 4. Group Chats
+- Create group conversations.
+- Add and manage group members.
+- Update group information and group pictures.
+- Real-time group messaging.
 
-## 3. How the project is organised
+### 🔥 5. Unique Features
 
-The project has two main folders:
+**Whisper Mode**
+- Send self-destructing messages.
+- Messages automatically disappear 10 seconds after the recipient views them.
 
-``` text
+**Typing Heatmap**
+- A dynamic typing indicator that responds to typing speed.
+- Provides a visual representation of typing activity.
+
+**Read Receipts**
+- Track message delivery and read status.
+
+**Browser Push Notifications**
+- Receive notifications for incoming messages.
+- Uses the Web Push API and service workers.
+
+**Media Sharing**
+- Share images and supported media files.
+- Uses Wasabi cloud storage for media storage.
+
+## 🛠️ Tech Stack
+
+### Frontend
+- React.js
+- Vite
+- JavaScript
+- Tailwind CSS
+- React Router
+- Socket.IO Client
+
+### Backend
+- Node.js
+- Express.js
+- MongoDB
+- Mongoose
+- Socket.IO
+- JWT Authentication
+- Nodemailer
+- Multer
+- Web Push
+
+### Tools & Services
+- Git & GitHub
+- Visual Studio Code
+- Postman
+- MongoDB Atlas
+- Wasabi Cloud Storage
+
+## 📁 Project Structure
+
+```text
 webChatApplication/
 │
-├── backend/       # Server, APIs, database and media handling
+├── backend/
+│   ├── config/
+│   ├── middleware/
+│   ├── models/
+│   ├── routes/
+│   ├── utils/
+│   ├── uploads/
+│   ├── server.js
+│   └── package.json
 │
-├── frontend/      # React pages and user interface
+├── frontend/
+│   ├── public/
+│   │   ├── sw.js
+│   │   ├── manifest.webmanifest
+│   │   ├── icon-192.png
+│   │   └── icon-512.png
+│   │
+│   ├── src/
+│   │   ├── components/
+│   │   ├── hooks/
+│   │   ├── pages/
+│   │   ├── utils/
+│   │   └── socket.js
+│   │
+│   └── package.json
 │
-└── README.md      # Project information and setup guide
+└── README.md
 ```
 
-Some important backend files and folders:
+## ⚙️ Installation & Setup
 
-``` text
-backend/
-├── config/        # Database and Wasabi configuration
-├── middleware/    # Authentication checks
-├── models/        # MongoDB data models
-├── routes/        # API routes
-├── utils/         # Image and video compression code
-├── server.js      # Starts the backend server
-└── package.json   # Backend packages and commands
+### Prerequisites
+- Node.js
+- npm
+- MongoDB Atlas account or local MongoDB
+- Git
+
+### 1. Clone the Repository
+
+```bash
+git clone https://github.com/duttdiya/WebChat.git
+cd WebChat
 ```
 
-Some important frontend folders:
+### 2. Backend Setup
 
-``` text
-frontend/
-└── src/
-    ├── components/  # Reusable interface components
-    ├── hooks/       # Shared React logic
-    ├── pages/       # Application pages
-    └── ...
-```
+Navigate to the backend directory:
 
-Your project may contain additional files and folders.
-
-## 4. What you need before starting
-
-Install or prepare these:
-
-1.  **Node.js and npm** -- to run the frontend and backend.
-2.  **MongoDB** -- to store application data. You can use MongoDB Atlas
-    or a local MongoDB database.
-3.  **Wasabi account and bucket** -- to store compressed media files.
-4.  **Email account with SMTP/app-password settings** -- to send OTP
-    emails.
-
-## 5. How to run the project
-
-You need two terminals: one for the backend and one for the frontend.
-
-### Step 1: Open the project
-
-Open the `webChatApplication` folder in VS Code.
-
-### Step 2: Install backend packages
-
-Open a terminal and run:
-
-``` bash
+```bash
 cd backend
 npm install
 ```
 
-### Step 3: Add your backend settings
+Create a `.env` file inside the `backend` folder and configure the following variables:
 
-Inside the `backend` folder, create a file named `.env`.
+```env
+PORT=
+MONGO_URI=
+EMAIL_USER=
+EMAIL_PASS=
+OTP_SECRET=
+JWT_SECRET=
 
-Add your own configuration values. For example:
+WASABI_ACCESS_KEY=
+WASABI_SECRET_KEY=
+WASABI_BUCKET=
+WASABI_REGION=
+WASABI_ENDPOINT=
 
-``` env
-PORT=5000
-
-MONGO_URI=your_mongodb_connection_string
-JWT_SECRET=your_jwt_secret
-
-EMAIL_USER=your_email_address
-EMAIL_APP_PASSWORD=your_email_app_password
-
-WASABI_ACCESS_KEY=your_wasabi_access_key
-WASABI_SECRET_KEY=your_wasabi_secret_key
-WASABI_BUCKET=your_bucket_name
-WASABI_REGION=your_wasabi_region
-WASABI_ENDPOINT=https://s3.your-wasabi-region.wasabisys.com
+VAPID_SUBJECT=mailto:your-email@example.com
+VAPID_PUBLIC_KEY=
+VAPID_PRIVATE_KEY=
 ```
 
-**Important:** These are example values. Use the exact variable names
-your backend code expects. Never share your real passwords or keys, and
-never upload your `.env` file to GitHub.
+### Environment Variables
 
-### Step 4: Start the backend
+| Variable | Description |
+|---|---|
+| `PORT` | Port on which the backend server runs |
+| `MONGO_URI` | MongoDB connection string |
+| `EMAIL_USER` | Email address used for OTP delivery |
+| `EMAIL_PASS` | Email app password |
+| `OTP_SECRET` | Secret used for OTP-related operations |
+| `JWT_SECRET` | Secret used for JWT authentication |
+| `WASABI_ACCESS_KEY` | Wasabi storage access key |
+| `WASABI_SECRET_KEY` | Wasabi storage secret key |
+| `WASABI_BUCKET` | Wasabi bucket name |
+| `WASABI_REGION` | Wasabi storage region |
+| `WASABI_ENDPOINT` | Wasabi storage endpoint |
+| `VAPID_SUBJECT` | Contact information for Web Push |
+| `VAPID_PUBLIC_KEY` | Public VAPID key |
+| `VAPID_PRIVATE_KEY` | Private VAPID key |
 
-From the `backend` folder, run:
+Start the backend server:
 
-``` bash
-npm run dev
+```bash
+npm start
 ```
 
-If your project does not have a `dev` command, check the scripts in
-`backend/package.json`. You can also start the server with:
+### 3. Frontend Setup
 
-``` bash
-node server.js
-```
+Open another terminal and navigate to the frontend directory:
 
-The backend should run at:
-
-``` text
-http://localhost:5000
-```
-
-### Step 5: Open a second terminal
-
-Keep the backend terminal running. Open a new terminal in VS Code.
-
-Install the frontend packages:
-
-``` bash
+```bash
 cd frontend
 npm install
 ```
 
-### Step 6: Start the frontend
+Create a `.env` file inside the `frontend` folder:
 
-From the `frontend` folder, run:
+```env
+VITE_API_URL=http://localhost:5000
+```
 
-``` bash
+Start the frontend development server:
+
+```bash
 npm run dev
 ```
 
-Open the local address shown in your terminal. It is usually:
+### 4. Run the Application
 
-``` text
+Open your browser and visit:
+
+```text
 http://localhost:5173
 ```
 
-You should now see the WebChat application in your browser.
+The frontend runs on port `5173`, while the backend runs on port `5000` by default.
 
-## 6. How photo and video sharing works
+## 🔄 Application Workflow
 
-WebChat reduces media file sizes before saving them online.
+1. A new user registers using their name, phone number, email, and password.
+2. An OTP is sent to the registered email address.
+3. After successful OTP verification, the user completes their profile.
+4. Users can discover other people and send connection requests.
+5. Once connected, users can start individual conversations.
+6. Users can also create and participate in group chats.
+7. Messages, typing indicators, and online activity are updated in real time using Socket.IO.
+8. Users can receive browser notifications for incoming messages.
 
-The process is:
+## 🔒 Security
 
-1.  A user selects a photo or video in the chat.
-2.  The frontend sends the file to the backend.
-3.  The backend temporarily receives the file.
-4.  **Sharp** compresses images and converts them to WebP format.
-5.  **FFmpeg** compresses videos and converts them to MP4 format.
-6.  The backend uploads the compressed file to the Wasabi bucket.
-7.  MongoDB saves the message information and the file's Wasabi key.
-8.  The other chat participant receives the new message.
-9.  The backend creates a temporary secure link when an authorised
-    participant wants to view the media.
+- JWT-based authentication.
+- Protected backend routes.
+- Password hashing.
+- Email OTP verification.
+- Environment variables for sensitive configuration.
+- Validation of uploaded media files.
+- Secure handling of push notification subscriptions.
 
-In short:
+## 🚀 Future Improvements
 
-``` text
-Select photo/video
-       |
-       v
-Backend receives file
-       |
-       v
-Compress image or video
-       |
-       v
-Upload compressed file to Wasabi
-       |
-       v
-Save message details in MongoDB
-       |
-       v
-Receiver views the media
-```
+- Improve push notification reliability across browsers and devices.
+- Add message reactions and reply functionality.
+- Add message search and conversation filtering.
+- Improve mobile responsiveness.
+- Introduce additional privacy and notification controls.
 
-## 7. Image and video compression results
-
-These are the results from the sample files tested during development.
-
-  File      Before compression   After compression   Size reduced
-  ------- -------------------- ------------------- --------------
-  Image              359.91 KB           124.46 KB         65.42%
-  Video               92.01 MB             3.43 MB         96.27%
-
-Your results may be different for other photos and videos because
-compression depends on the original file.
-
-### How to run the compression tests
-
-If you have added the sample files and test scripts in the backend
-folder, run:
-
-``` bash
-cd backend
-node test-compression.js
-```
-
-For video:
-
-``` bash
-node test-video-compression.js
-```
-
-## 8. A few useful things to remember
-
--   Start the backend before testing API requests.
--   Keep both backend and frontend terminals running while using the
-    application.
--   Keep the Wasabi bucket private.
--   Do not put Wasabi secret keys in frontend code.
--   Do not upload `.env` to GitHub.
--   Temporary media links expire. The application needs to request a new
-    link when an old one expires.
-
-## 9. Common problems
-
-### The website cannot connect to the backend
-
--   Check that the backend is running.
--   Check that it is using port `5000`.
--   Look for errors in the backend terminal.
-
-### Login is not working
-
--   Check the email and password.
--   Check whether the login request is returning an error.
--   Make sure the backend is connected to MongoDB.
-
-### Messages are not appearing instantly
-
--   Check that the backend is running.
--   Check the browser console for Socket.IO errors.
--   Make sure the user is logged in.
-
-### A photo or video is not loading
-
--   Check that the media was uploaded to Wasabi.
--   Check that the message has the correct Wasabi key in MongoDB.
--   Check the media request in the browser's Network tab.
--   Remember that temporary viewing links expire.
-
-## 10. Future improvements
-
-Some features that can be added later:
-
--   Better upload progress display.
--   Automatic refresh of expired media links.
--   More file validation and upload protection.
--   Improved photo and video preview.
--   More testing for chat and media features.
-
-------------------------------------------------------------------------
-
-**WebChat Application**\
-A full-stack real-time messaging project built with React, Node.js,
-Express, MongoDB, and Socket.IO.
