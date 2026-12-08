@@ -447,6 +447,52 @@ useEffect(() => {
     };
   }, [selectedFriend, myProfile]);
 
+useEffect(() => {
+  const handleMessageDeleted = ({ messageId, action }) => {
+    if (action === "delete_for_me") {
+      setMessages((previous) =>
+        previous.filter((message) => message._id !== messageId),
+      );
+
+      setMediaUrls((previous) => {
+        const updated = { ...previous };
+        delete updated[messageId];
+        return updated;
+      });
+    }
+
+    if (action === "delete_for_everyone") {
+      setMessages((previous) =>
+        previous.map((message) =>
+          message._id === messageId
+            ? {
+                ...message,
+                text: "",
+                mediaType: null,
+                mediaKey: "",
+                mediaUrl: "",
+                mediaName: "",
+                isDeletedForEveryone: true,
+              }
+            : message,
+        ),
+      );
+
+      setMediaUrls((previous) => {
+        const updated = { ...previous };
+        delete updated[messageId];
+        return updated;
+      });
+    }
+  };
+
+  socket.on("message_deleted", handleMessageDeleted);
+
+  return () => {
+    socket.off("message_deleted", handleMessageDeleted);
+  };
+}, []);
+
   useEffect(() => {
     if (!selectedFriend) {
       setFriendTyping(false);
@@ -617,7 +663,27 @@ useEffect(() => {
     socket.off("updated_group", handleUpdatedGroup);
   };
 }, []);
+useEffect(() => {
+  const handleGroupRemoved = ({ groupId }) => {
+    setGroups((previous) =>
+      previous.filter((group) => group._id !== groupId),
+    );
 
+    setSelectedGroup((previous) =>
+      previous?._id === groupId ? null : previous,
+    );
+
+    setGroupMessages([]);
+  };
+
+  socket.on("group_deleted", handleGroupRemoved);
+  socket.on("group_left", handleGroupRemoved);
+
+  return () => {
+    socket.off("group_deleted", handleGroupRemoved);
+    socket.off("group_left", handleGroupRemoved);
+  };
+}, []);
   useEffect(() => {
     const handleGroupMessage = (message) => {
       const messageGroupId = message.group?._id || message.group;
@@ -891,6 +957,63 @@ const updateGroup = async (groupId, formData) => {
     return false;
   }
 };
+
+const deleteMessage = async (messageId, action) => {
+  const token = localStorage.getItem("token");
+
+  try {
+    const response = await fetch(
+      `http://localhost:5000/api/messages/${messageId}/delete`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ action }),
+      },
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.message || "Failed to delete message.");
+    }
+
+    setChatError("");
+    return true;
+  } catch (error) {
+    setChatError(error.message);
+    return false;
+  }
+};
+const deleteOrLeaveGroup = async (groupId) => {
+  const token = localStorage.getItem("token");
+
+  try {
+    const response = await fetch(
+      `http://localhost:5000/api/groups/${groupId}`,
+      {
+        method: "DELETE",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      },
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.message || "Failed to delete or leave group.");
+    }
+
+    setChatError("");
+    return true;
+  } catch (error) {
+    setChatError(error.message);
+    return false;
+  }
+};
   const sendMessage = (e) => {
     e.preventDefault();
 
@@ -1055,6 +1178,8 @@ setIsWhisper,
     filteredConnections,
     handleTyping,
     sendMessage,
+    deleteMessage,
+    deleteOrLeaveGroup,
     selectedFile,
     setSelectedFile,
     uploading,

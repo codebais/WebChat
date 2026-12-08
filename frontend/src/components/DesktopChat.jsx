@@ -30,7 +30,7 @@ function DesktopChat({ chat }) {
     messageStatuses,
     newMessage,
     isWhisper,
-setIsWhisper,
+    setIsWhisper,
     loading,
     chatError,
     friendTyping,
@@ -40,6 +40,8 @@ setIsWhisper,
     filteredConnections,
     handleTyping,
     sendMessage,
+    deleteMessage,
+    deleteOrLeaveGroup,
     selectedFile,
     setSelectedFile,
     uploading,
@@ -48,6 +50,7 @@ setIsWhisper,
   } = chat;
 
   const [sidebarWidth, setSidebarWidth] = useState(30);
+  const [activeDeleteMenu, setActiveDeleteMenu] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
   const [previewMedia, setPreviewMedia] = useState(null);
   const [showGroupModal, setShowGroupModal] = useState(false);
@@ -711,17 +714,85 @@ setIsWhisper,
                               </div>
                             </div>
                           )}
-{!selectedGroup && message.isWhisper && (
-  <div className="mb-2 text-xs font-semibold text-[#8DE2C8]">
-    Whisper
-  </div>
-)}
-                          {message.text && (
-                            <p className="whitespace-pre-wrap text-sm">
-                              {message.text}
-                            </p>
+                          {!selectedGroup && message.isWhisper && (
+                            <div className="mb-2 text-xs font-semibold text-[#8DE2C8]">
+                              Whisper
+                            </div>
                           )}
+                          {message.isDeletedForEveryone ? (
+                            <p className="text-sm italic text-[#AEBAC1]">
+                              This message was deleted
+                            </p>
+                          ) : (
+                            message.text && (
+                              <p className="whitespace-pre-wrap text-sm">
+                                {message.text}
+                              </p>
+                            )
+                          )}
+                          {!selectedGroup && !message.isDeletedForEveryone && (
+                            <div className="relative mt-2 flex justify-end">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setActiveDeleteMenu(
+                                    activeDeleteMenu === message._id
+                                      ? null
+                                      : message._id,
+                                  )
+                                }
+                                className="rounded px-2 py-1 text-xs text-[#AEBAC1] hover:bg-[#2A3942]"
+                              >
+                                ⋮
+                              </button>
 
+                              {activeDeleteMenu === message._id && (
+                                <div className="absolute right-0 top-8 z-20 w-48 rounded-lg border border-[#3B4A54] bg-[#202C33] p-2 shadow-xl">
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      const confirmed = window.confirm(
+                                        "Delete this message only for you?",
+                                      );
+
+                                      if (!confirmed) return;
+
+                                      await deleteMessage(
+                                        message._id,
+                                        "delete_for_me",
+                                      );
+                                      setActiveDeleteMenu(null);
+                                    }}
+                                    className="w-full rounded px-3 py-2 text-left text-sm hover:bg-[#2A3942]"
+                                  >
+                                    Delete for me
+                                  </button>
+
+                                  {isMine && (
+                                    <button
+                                      type="button"
+                                      onClick={async () => {
+                                        const confirmed = window.confirm(
+                                          "Delete this message for everyone?",
+                                        );
+
+                                        if (!confirmed) return;
+
+                                        await deleteMessage(
+                                          message._id,
+                                          "delete_for_everyone",
+                                        );
+                                        setActiveDeleteMenu(null);
+                                      }}
+                                      className="w-full rounded px-3 py-2 text-left text-sm text-red-400 hover:bg-[#2A3942]"
+                                    >
+                                      Delete for everyone
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          )}
                           {!selectedGroup && isMine && (
                             <div className="mt-1 flex justify-end">
                               <span
@@ -794,19 +865,19 @@ setIsWhisper,
                     </button>
                   </div>
                 )}
-{!selectedGroup && (
-  <button
-    type="button"
-    onClick={() => setIsWhisper((previous) => !previous)}
-    className={`self-start rounded-full px-3 py-1.5 text-xs font-medium transition ${
-      isWhisper
-        ? "bg-[#00A884] text-white"
-        : "bg-[#2A3942] text-gray-300 hover:bg-[#354650]"
-    }`}
-  >
-    {isWhisper ? "Whisper Mode ON" : "Enable Whisper Mode"}
-  </button>
-)}
+                {!selectedGroup && (
+                  <button
+                    type="button"
+                    onClick={() => setIsWhisper((previous) => !previous)}
+                    className={`self-start rounded-full px-3 py-1.5 text-xs font-medium transition ${
+                      isWhisper
+                        ? "bg-[#00A884] text-white"
+                        : "bg-[#2A3942] text-gray-300 hover:bg-[#354650]"
+                    }`}
+                  >
+                    {isWhisper ? "Whisper Mode ON" : "Enable Whisper Mode"}
+                  </button>
+                )}
                 <div className="flex items-center gap-3">
                   <label className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#2A3942] text-[#00A884] hover:bg-[#354650]">
                     <input
@@ -888,26 +959,27 @@ setIsWhisper,
         <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70 p-4">
           <div className="w-full max-w-md overflow-hidden rounded-2xl border border-[#2A3942] bg-[#202C33]">
             <div className="flex items-center justify-between border-b border-[#2A3942] p-5">
-<div className="flex items-center gap-3">
-  
-  <h2 className="text-lg font-semibold">Group Info</h2>
+              <div className="flex items-center gap-3">
+                <h2 className="text-lg font-semibold">Group Info</h2>
 
-  {isGroupAdmin && (
-    <button
-      type="button"
-      onClick={() => {
-        setEditGroupName(selectedGroup.name || "");
-        setEditGroupDescription(selectedGroup.description || "");
-        setEditGroupPicture(null);
-        setEditGroupPicturePreview(selectedGroup.groupPictureUrl || "");
-        setShowEditGroup(true);
-      }}
-      className="rounded-lg bg-[#075E54] px-3 py-1.5 text-sm hover:bg-[#087568]"
-    >
-      Edit
-    </button>
-  )}
-</div>
+                {isGroupAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditGroupName(selectedGroup.name || "");
+                      setEditGroupDescription(selectedGroup.description || "");
+                      setEditGroupPicture(null);
+                      setEditGroupPicturePreview(
+                        selectedGroup.groupPictureUrl || "",
+                      );
+                      setShowEditGroup(true);
+                    }}
+                    className="rounded-lg bg-[#075E54] px-3 py-1.5 text-sm hover:bg-[#087568]"
+                  >
+                    Edit
+                  </button>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={() => setShowGroupInfo(false)}
@@ -990,147 +1062,179 @@ setIsWhisper,
                 </div>
               </div>
             </div>
+            <div className="mt-6 border-t border-[#3B4A54] pt-4">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const actionText = isGroupAdmin
+                      ? "delete this group for everyone"
+                      : "leave this group";
+
+                    const confirmed = window.confirm(
+                      `Are you sure you want to ${actionText}?`,
+                    );
+
+                    if (!confirmed) return;
+
+                    const success = await deleteOrLeaveGroup(
+                      selectedGroup._id,
+                    );
+
+                    if (success) {
+                      setShowGroupInfo(false);
+                      setSelectedGroup(null);
+                    }
+                  }}
+                  className="w-full rounded-lg px-4 py-3 text-left text-sm font-medium text-red-400 hover:bg-[#2A3942]"
+                >
+                  {isGroupAdmin ? "Delete Group" : "Leave Group"}
+                </button>
+              </div>
           </div>
         </div>
       )}
       {showEditGroup && selectedGroup && (
-  <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-4">
-    <form
-      onSubmit={async (e) => {
-        e.preventDefault();
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
 
-        if (!editGroupName.trim()) return;
+              if (!editGroupName.trim()) return;
 
-        const formData = new FormData();
-        formData.append("name", editGroupName.trim());
-        formData.append("description", editGroupDescription.trim());
+              const formData = new FormData();
+              formData.append("name", editGroupName.trim());
+              formData.append("description", editGroupDescription.trim());
 
-        if (editGroupPicture) {
-          formData.append("groupPicture", editGroupPicture);
-        }
+              if (editGroupPicture) {
+                formData.append("groupPicture", editGroupPicture);
+              }
 
-        setGroupUpdating(true);
+              setGroupUpdating(true);
 
-        const success = await updateGroup(selectedGroup._id, formData);
+              const success = await updateGroup(selectedGroup._id, formData);
 
-        setGroupUpdating(false);
+              setGroupUpdating(false);
 
-        if (success) {
-          setShowEditGroup(false);
-        }
-      }}
-      className="w-full max-w-md overflow-hidden rounded-2xl border border-[#2A3942] bg-[#202C33]"
-    >
-      <div className="flex items-center justify-between border-b border-[#2A3942] p-5">
-        <h2 className="text-lg font-semibold">Edit Group</h2>
+              if (success) {
+                setShowEditGroup(false);
+              }
+            }}
+            className="w-full max-w-md overflow-hidden rounded-2xl border border-[#2A3942] bg-[#202C33]"
+          >
+            <div className="flex items-center justify-between border-b border-[#2A3942] p-5">
+              <h2 className="text-lg font-semibold">Edit Group</h2>
 
-        <button
-          type="button"
-          onClick={() => setShowEditGroup(false)}
-          className="text-2xl text-[#8696A0] hover:text-white"
-        >
-          ×
-        </button>
-      </div>
+              <button
+                type="button"
+                onClick={() => setShowEditGroup(false)}
+                className="text-2xl text-[#8696A0] hover:text-white"
+              >
+                ×
+              </button>
+            </div>
 
-      <div className="space-y-4 p-5">
-        <div className="flex flex-col items-center">
-          <div className="h-24 w-24 overflow-hidden rounded-full bg-[#075E54]">
-            {editGroupPicturePreview ? (
-              <img
-                src={editGroupPicturePreview}
-                alt="Group"
-                className="h-full w-full object-cover"
-              />
-            ) : (
-              <div className="flex h-full w-full items-center justify-center text-3xl">
-                {editGroupName.charAt(0).toUpperCase()}
+            <div className="space-y-4 p-5">
+              <div className="flex flex-col items-center">
+                <div className="h-24 w-24 overflow-hidden rounded-full bg-[#075E54]">
+                  {editGroupPicturePreview ? (
+                    <img
+                      src={editGroupPicturePreview}
+                      alt="Group"
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center text-3xl">
+                      {editGroupName.charAt(0).toUpperCase()}
+                    </div>
+                  )}
+                </div>
+
+                <label className="mt-3 cursor-pointer text-sm text-[#00A884]">
+                  Change group picture
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+
+                      if (!file) return;
+
+                      if (
+                        !["image/jpeg", "image/png", "image/webp"].includes(
+                          file.type,
+                        )
+                      ) {
+                        alert("Please select a JPG, PNG or WEBP image.");
+                        e.target.value = "";
+                        return;
+                      }
+
+                      if (file.size > 5 * 1024 * 1024) {
+                        alert("Image size must be less than 5 MB.");
+                        e.target.value = "";
+                        return;
+                      }
+
+                      setEditGroupPicture(file);
+                      setEditGroupPicturePreview(URL.createObjectURL(file));
+                    }}
+                  />
+                </label>
               </div>
-            )}
-          </div>
 
-          <label className="mt-3 cursor-pointer text-sm text-[#00A884]">
-            Change group picture
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
+              <div>
+                <label className="mb-2 block text-sm text-[#8696A0]">
+                  Group name
+                </label>
+                <input
+                  type="text"
+                  maxLength={50}
+                  required
+                  value={editGroupName}
+                  onChange={(e) => setEditGroupName(e.target.value)}
+                  className="w-full rounded-lg border border-[#3B4A54] bg-[#2A3942] px-3 py-2 text-white outline-none focus:border-[#00A884]"
+                />
+              </div>
 
-                if (!file) return;
+              <div>
+                <label className="mb-2 block text-sm text-[#8696A0]">
+                  Description
+                </label>
+                <textarea
+                  maxLength={200}
+                  rows={3}
+                  value={editGroupDescription}
+                  onChange={(e) => setEditGroupDescription(e.target.value)}
+                  placeholder="Add a group description..."
+                  className="w-full resize-none rounded-lg border border-[#3B4A54] bg-[#2A3942] px-3 py-2 text-white outline-none focus:border-[#00A884]"
+                />
+                <p className="mt-1 text-right text-xs text-[#8696A0]">
+                  {editGroupDescription.length}/200
+                </p>
+              </div>
+            </div>
 
-                if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
-                  alert("Please select a JPG, PNG or WEBP image.");
-                  e.target.value = "";
-                  return;
-                }
+            <div className="flex justify-end gap-3 border-t border-[#2A3942] p-5">
+              <button
+                type="button"
+                onClick={() => setShowEditGroup(false)}
+                className="rounded-lg px-4 py-2 text-sm text-[#8696A0] hover:bg-[#2A3942]"
+              >
+                Cancel
+              </button>
 
-                if (file.size > 5 * 1024 * 1024) {
-                  alert("Image size must be less than 5 MB.");
-                  e.target.value = "";
-                  return;
-                }
-
-                setEditGroupPicture(file);
-                setEditGroupPicturePreview(URL.createObjectURL(file));
-              }}
-            />
-          </label>
+              <button
+                type="submit"
+                disabled={groupUpdating || !editGroupName.trim()}
+                className="rounded-lg bg-[#00A884] px-5 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {groupUpdating ? "Saving..." : "Save"}
+              </button>
+            </div>
+          </form>
         </div>
-
-        <div>
-          <label className="mb-2 block text-sm text-[#8696A0]">
-            Group name
-          </label>
-          <input
-            type="text"
-            maxLength={50}
-            required
-            value={editGroupName}
-            onChange={(e) => setEditGroupName(e.target.value)}
-            className="w-full rounded-lg border border-[#3B4A54] bg-[#2A3942] px-3 py-2 text-white outline-none focus:border-[#00A884]"
-          />
-        </div>
-
-        <div>
-          <label className="mb-2 block text-sm text-[#8696A0]">
-            Description
-          </label>
-          <textarea
-            maxLength={200}
-            rows={3}
-            value={editGroupDescription}
-            onChange={(e) => setEditGroupDescription(e.target.value)}
-            placeholder="Add a group description..."
-            className="w-full resize-none rounded-lg border border-[#3B4A54] bg-[#2A3942] px-3 py-2 text-white outline-none focus:border-[#00A884]"
-          />
-          <p className="mt-1 text-right text-xs text-[#8696A0]">
-            {editGroupDescription.length}/200
-          </p>
-        </div>
-      </div>
-
-      <div className="flex justify-end gap-3 border-t border-[#2A3942] p-5">
-        <button
-          type="button"
-          onClick={() => setShowEditGroup(false)}
-          className="rounded-lg px-4 py-2 text-sm text-[#8696A0] hover:bg-[#2A3942]"
-        >
-          Cancel
-        </button>
-
-        <button
-          type="submit"
-          disabled={groupUpdating || !editGroupName.trim()}
-          className="rounded-lg bg-[#00A884] px-5 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {groupUpdating ? "Saving..." : "Save"}
-        </button>
-      </div>
-    </form>
-  </div>
-)}
+      )}
       {previewMedia && (
         <div
           className="fixed inset-0 z-[100] flex items-center justify-center bg-black/95 p-4"

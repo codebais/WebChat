@@ -19,6 +19,130 @@ const router = express.Router();
 const LOCAL_STORAGE = process.env.LOCAL_STORAGE === "true";
 router.use(authMiddleware);
 
+router.post("/:messageId/delete", async (req, res) => {
+  try {
+    const { messageId } = req.params;
+    const { action } = req.body;
+    const myId = req.user._id.toString();
+
+    if (!mongoose.Types.ObjectId.isValid(messageId)) {
+      return res.status(400).json({
+        message: "Invalid message ID.",
+      });
+    }
+
+    if (!["delete_for_me", "delete_for_everyone"].includes(action)) {
+      return res.status(400).json({
+        message: "Invalid delete action.",
+      });
+    }
+
+    const message = await Message.findById(messageId);
+
+    if (!message) {
+      return res.status(404).json({
+        message: "Message not found.",
+      });
+    }
+
+    const isParticipant =
+      message.sender.toString() === myId ||
+      message.receiver.toString() === myId;
+
+    if (!isParticipant) {
+      return res.status(403).json({
+        message: "You cannot delete this message.",
+      });
+    }
+
+    if (message.isDeletedForEveryone) {
+      return res.status(400).json({
+        message: "Message is already deleted for everyone.",
+      });
+    }
+
+    if (action === "delete_for_me") {
+      await Message.findByIdAndUpdate(messageId, {
+        $addToSet: { deletedFor: myId },
+      });
+
+      const io = req.app.get("io");
+
+      io.to(`user:${myId}`).emit("message_deleted", {
+        messageId,
+        action,
+        deletedFor: myId,
+      });
+
+      return res.status(200).json({
+        message: "Message deleted for you.",
+      });
+    }
+
+    if (message.sender.toString() !== myId) {
+      return res.status(403).json({
+        message: "Only the sender can delete a message for everyone.",
+      });
+    }
+
+    // Remove associated media from storage.
+    if (message.mediaKey) {
+      if (LOCAL_STORAGE) {
+        const localFilePath = path.join(
+          localMediaFolder,
+          path.basename(message.mediaKey),
+        );
+
+        if (fs.existsSync(localFilePath)) {
+          fs.unlinkSync(localFilePath);
+        }
+      } else {
+        const { DeleteObjectCommand } = require("@aws-sdk/client-s3");
+
+        await wasabi.send(
+          new DeleteObjectCommand({
+            Bucket: process.env.WASABI_BUCKET,
+            Key: message.mediaKey,
+          }),
+        );
+      }
+    }
+
+    await Message.findByIdAndUpdate(messageId, {
+      $set: {
+        text: "",
+        mediaType: null,
+        mediaMimeType: "",
+        mediaSize: 0,
+        mediaUrl: "",
+        mediaName: "",
+        mediaKey: "",
+        isDeletedForEveryone: true,
+      },
+    });
+
+    const io = req.app.get("io");
+
+    const payload = {
+      messageId,
+      action,
+    };
+
+    io.to(`user:${message.sender}`).emit("message_deleted", payload);
+    io.to(`user:${message.receiver}`).emit("message_deleted", payload);
+
+    return res.status(200).json({
+      message: "Message deleted for everyone.",
+    });
+  } catch (error) {
+    console.error("Delete message error:", error);
+
+    return res.status(500).json({
+      message: "Failed to delete message.",
+    });
+  }
+});
+
 const uploadFolder = path.join(__dirname, "../uploads/temp");
 const localMediaFolder = path.join(__dirname, "../uploads/chat");
 
@@ -471,6 +595,7 @@ router.get("/:userId", async (req, res) => {
     }
 
     const messages = await Message.find({
+        deletedFor: { $ne: myId },
       $or: [
         { sender: myId, receiver: userId },
         { sender: userId, receiver: myId },

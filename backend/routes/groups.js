@@ -22,6 +22,116 @@ const compressVideo = require("../utils/compressVideo");
 const sendPushNotification = require("../utils/pushNotification");
 
 router.use(authMiddleware);
+router.delete("/:groupId", async (req, res) => {
+  try {
+    const { groupId } = req.params;
+    const myId = req.user._id.toString();
+
+    if (!mongoose.Types.ObjectId.isValid(groupId)) {
+      return res.status(400).json({
+        message: "Invalid group ID.",
+      });
+    }
+
+    const group = await Group.findById(groupId);
+
+    if (!group) {
+      return res.status(404).json({
+        message: "Group not found.",
+      });
+    }
+
+    const isMember = group.members.some(
+      (memberId) => memberId.toString() === myId,
+    );
+
+    if (!isMember) {
+      return res.status(403).json({
+        message: "You are not a member of this group.",
+      });
+    }
+
+    const io = req.app.get("io");
+
+    // Admin deletes the group for everyone.
+    if (group.admin.toString() === myId) {
+      const groupMessages = await GroupMessage.find({
+        group: groupId,
+      });
+
+      for (const message of groupMessages) {
+        if (!message.mediaKey) continue;
+
+        if (LOCAL_STORAGE) {
+          const filePath = path.join(
+            groupMediaFolder,
+            path.basename(message.mediaKey),
+          );
+
+          if (fs.existsSync(filePath)) {
+            fs.unlinkSync(filePath);
+          }
+        } else {
+          await wasabi.send(
+            new DeleteObjectCommand({
+              Bucket: process.env.WASABI_BUCKET,
+              Key: message.mediaKey,
+            }),
+          );
+        }
+      }
+
+      if (group.groupPictureKey) {
+        const picturePath = path.join(
+          groupPictureFolder,
+          path.basename(group.groupPictureKey),
+        );
+
+        if (fs.existsSync(picturePath)) {
+          fs.unlinkSync(picturePath);
+        }
+      }
+
+      await GroupMessage.deleteMany({ group: groupId });
+      await Group.findByIdAndDelete(groupId);
+
+      if (io) {
+        group.members.forEach((memberId) => {
+          io.to(`user:${memberId}`).emit("group_deleted", {
+            groupId,
+          });
+        });
+      }
+
+      return res.status(200).json({
+        message: "Group deleted successfully.",
+      });
+    }
+
+    // Other members leave only for themselves.
+    group.members = group.members.filter(
+      (memberId) => memberId.toString() !== myId,
+    );
+
+    await group.save();
+
+    if (io) {
+      io.to(`user:${myId}`).emit("group_left", {
+        groupId,
+      });
+    }
+
+    return res.status(200).json({
+      message: "You left the group successfully.",
+    });
+  } catch (error) {
+    console.error("Delete/leave group error:", error);
+
+    return res.status(500).json({
+      message: "Failed to delete or leave group.",
+    });
+  }
+});
 const LOCAL_STORAGE = process.env.LOCAL_STORAGE === "true";
 const uploadFolder = path.join(__dirname, "../uploads/temp");
 const groupPictureFolder = path.join(__dirname, "../uploads/group-pictures");

@@ -1,3 +1,4 @@
+
 const mongoose = require("mongoose");
 
 const messageSchema = new mongoose.Schema(
@@ -21,19 +22,21 @@ const messageSchema = new mongoose.Schema(
       maxlength: 5000,
     },
 
-   mediaType: {
-  type: String,
-  enum: ["image", "video", "file", null],
-  default: null,
-},
-mediaMimeType: {
-  type: String,
-  default: "",
-},
-mediaSize: {
-  type: Number,
-  default: 0,
-},
+    mediaType: {
+      type: String,
+      enum: ["image", "video", "file", null],
+      default: null,
+    },
+
+    mediaMimeType: {
+      type: String,
+      default: "",
+    },
+
+    mediaSize: {
+      type: Number,
+      default: 0,
+    },
 
     mediaUrl: {
       type: String,
@@ -49,15 +52,16 @@ mediaSize: {
       type: Boolean,
       default: false,
     },
-    isWhisper: {
-  type: Boolean,
-  default: false,
-},
 
-viewedAt: {
-  type: Date,
-  default: null,
-},
+    isWhisper: {
+      type: Boolean,
+      default: false,
+    },
+
+    viewedAt: {
+      type: Date,
+      default: null,
+    },
 
     expiresAt: {
       type: Date,
@@ -67,6 +71,18 @@ viewedAt: {
     mediaKey: {
       type: String,
       default: "",
+    },
+
+    deletedFor: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User",
+      },
+    ],
+
+    isDeletedForEveryone: {
+      type: Boolean,
+      default: false,
     },
   },
   { timestamps: true },
