@@ -84,6 +84,16 @@ const messageSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    isForwarded: {
+  type: Boolean,
+  default: false,
+},
+
+originalSender: {
+  type: mongoose.Schema.Types.ObjectId,
+  ref: "User",
+  default: null,
+},
   },
   { timestamps: true },
 );

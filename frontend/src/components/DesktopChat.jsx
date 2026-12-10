@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { enablePushNotifications } from "../utils/pushNotifications";
+import EmojiPicker from "emoji-picker-react";
 function DesktopChat({ chat }) {
   const {
     navigate,
@@ -41,6 +42,7 @@ function DesktopChat({ chat }) {
     handleTyping,
     sendMessage,
     deleteMessage,
+    forwardMessage,
     deleteOrLeaveGroup,
     selectedFile,
     setSelectedFile,
@@ -51,6 +53,14 @@ function DesktopChat({ chat }) {
 
   const [sidebarWidth, setSidebarWidth] = useState(30);
   const [activeDeleteMenu, setActiveDeleteMenu] = useState(null);
+  const [selectedMessages, setSelectedMessages] = useState([]);
+  const [showMessageSearch, setShowMessageSearch] = useState(false);
+const [messageSearch, setMessageSearch] = useState("");
+  const [forwardingMessage, setForwardingMessage] = useState(null);
+  const [forwardingSelectedMessages, setForwardingSelectedMessages] = useState(false);
+  const [forwardingLoading, setForwardingLoading] = useState(false);
+  const [forwardReceiver, setForwardReceiver] = useState(null);
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [previewMedia, setPreviewMedia] = useState(null);
   const [showGroupModal, setShowGroupModal] = useState(false);
@@ -68,6 +78,13 @@ function DesktopChat({ chat }) {
   const chatContainerRef = useRef(null);
 
   const displayedMessages = selectedGroup ? groupMessages : messages;
+  const filteredMessages = displayedMessages.filter((message) => {
+  if (!messageSearch.trim()) return true;
+
+  return message.text
+    ?.toLowerCase()
+    .includes(messageSearch.toLowerCase());
+});
   const currentFile = selectedGroup ? groupSelectedFile : selectedFile;
   const currentUploading = selectedGroup ? groupUploading : uploading;
   const isGroupAdmin =
@@ -137,7 +154,59 @@ function DesktopChat({ chat }) {
       alert(error.message);
     }
   };
+  const handleForwardMessage = async () => {
+  if (!forwardReceiver) return;
 
+  setForwardingLoading(true);
+
+  let success = true;
+
+  if (forwardingSelectedMessages) {
+    for (const messageId of selectedMessages) {
+      const result = await forwardMessage(messageId, forwardReceiver._id);
+
+      if (!result) {
+        success = false;
+        break;
+      }
+    }
+  } else if (forwardingMessage) {
+    success = await forwardMessage(
+      forwardingMessage._id,
+      forwardReceiver._id,
+    );
+  }
+
+  setForwardingLoading(false);
+
+  if (success) {
+    setForwardingMessage(null);
+    setForwardingSelectedMessages(false);
+    setForwardReceiver(null);
+    setSelectedMessages([]);
+    setActiveDeleteMenu(null);
+
+    alert("Message(s) forwarded successfully!");
+  } else {
+    alert("Some messages could not be forwarded.");
+  }
+};
+  const toggleMessageSelection = (messageId) => {
+  setSelectedMessages((previous) =>
+    previous.includes(messageId)
+      ? previous.filter((id) => id !== messageId)
+      : [...previous, messageId],
+  );
+};
+ const handleEmojiClick = (emojiData) => {
+  if (selectedGroup) {
+    setGroupMessage((previous) => previous + emojiData.emoji);
+  } else {
+    chat.setNewMessage((previous) => previous + emojiData.emoji);
+  }
+
+  setShowEmojiPicker(false);
+};
   useEffect(() => {
     const handlePointerMove = (e) => {
       if (!isDragging || !chatContainerRef.current) return;
@@ -527,8 +596,56 @@ function DesktopChat({ chat }) {
                         : "Offline"}
                   </p>
                 </div>
-              </header>
 
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setShowMessageSearch((prev) => !prev);
+                    setMessageSearch("");
+                  }}
+                  className="ml-auto rounded-full p-2 text-[#AEBAC1] transition hover:bg-[#2A3942] hover:text-white"
+                  title="Search messages"
+                >
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="21"
+                    height="21"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <circle cx="11" cy="11" r="8" />
+                    <path d="m21 21-4.35-4.35" />
+                  </svg>
+                </button>
+              </header>
+{showMessageSearch && (
+  <div className="flex items-center gap-3 border-b border-[#2A3942] bg-[#202C33] px-6 py-3">
+    <input
+      type="text"
+      value={messageSearch}
+      onChange={(e) => setMessageSearch(e.target.value)}
+      placeholder="Search messages..."
+      autoFocus
+      className="w-full rounded-lg bg-[#2A3942] px-4 py-2 text-sm text-white outline-none placeholder:text-[#8696A0] focus:ring-1 focus:ring-[#00A884]"
+    />
+
+    <button
+      type="button"
+      onClick={() => {
+        setShowMessageSearch(false);
+        setMessageSearch("");
+      }}
+      className="text-sm text-[#AEBAC1] hover:text-white"
+    >
+      Close
+    </button>
+  </div>
+)}
               <div
                 ref={messagesContainerRef}
                 className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-6 [&::-webkit-scrollbar]:w-[5px] [&::-webkit-scrollbar-track]:bg-[#111B21] [&::-webkit-scrollbar-thumb]:bg-[#2A3942] [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb:hover]:bg-[#00A884] [scrollbar-width:thin] [scrollbar-color:#2A3942_#111B21]"
@@ -550,8 +667,61 @@ function DesktopChat({ chat }) {
                     </p>
                   </div>
                 ) : (
-                  displayedMessages.map((message) => {
-                    const senderId = message.sender?._id || message.sender;
+                  <>
+ 
+{selectedMessages.length > 0 && (
+<div className="sticky top-0 z-50 mb-3 flex items-center justify-between rounded-lg bg-[#202C33] px-4 py-3 shadow-lg">    <span className="text-sm text-white">
+      {selectedMessages.length} message(s) selected
+    </span>
+
+    <div className="flex items-center gap-3">
+      <button
+        type="button"
+        onClick={async () => {
+          const confirmed = window.confirm(
+            `Delete ${selectedMessages.length} selected messages for you?`
+          );
+
+          if (!confirmed) return;
+
+          for (const messageId of selectedMessages) {
+            await deleteMessage(messageId, "delete_for_me");
+          }
+
+          setSelectedMessages([]);
+        }}
+        className="text-sm text-red-400"
+      >
+        Delete
+      </button>
+<button
+  type="button"
+  onClick={() => {
+  setForwardingMessage(null);
+  setForwardingSelectedMessages(true);
+  setForwardReceiver(null);
+}}
+  className="rounded-lg bg-[#00A884] px-4 py-2 text-sm font-semibold text-white"
+>
+  Forward
+</button>
+      <button
+        type="button"
+        onClick={() => setSelectedMessages([])}
+        className="text-sm text-[#00A884]"
+      >
+        Cancel
+      </button>
+    </div>
+  </div>
+)}
+{messageSearch.trim() && filteredMessages.length === 0 && (
+  <p className="mt-6 text-center text-sm text-[#8696A0]">
+    No messages found.
+  </p>
+)}
+{filteredMessages.map((message) => {
+                      const senderId = message.sender?._id || message.sender;
                     const isMine = senderId === myProfile?._id;
 
                     const status = message.isRead
@@ -559,12 +729,20 @@ function DesktopChat({ chat }) {
                       : messageStatuses[message._id] || "sent";
 
                     return (
-                      <div
-                        key={message._id}
-                        className={`flex ${
-                          isMine ? "justify-end" : "justify-start"
-                        }`}
-                      >
+                     <div
+  key={message._id}
+  className={`flex items-center gap-2 ${
+    isMine ? "justify-end" : "justify-start"
+  }`}
+>
+  {selectedMessages.length > 0 && (
+    <input
+      type="checkbox"
+      checked={selectedMessages.includes(message._id)}
+      onChange={() => toggleMessageSelection(message._id)}
+      className="h-4 w-4 accent-[#00A884]"
+    />
+  )}
                         <div
                           className={`max-w-[75%] break-words rounded-xl px-4 py-2 ${
                             isMine ? "bg-[#005C4B]" : "bg-[#202C33]"
@@ -724,11 +902,28 @@ function DesktopChat({ chat }) {
                               This message was deleted
                             </p>
                           ) : (
-                            message.text && (
-                              <p className="whitespace-pre-wrap text-sm">
-                                {message.text}
-                              </p>
-                            )
+                           message.text && (
+  <p className="whitespace-pre-wrap text-sm">
+    {messageSearch.trim() ? (
+      message.text.split(
+        new RegExp(`(${messageSearch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "gi")
+      ).map((part, index) =>
+        part.toLowerCase() === messageSearch.toLowerCase() ? (
+          <mark
+            key={index}
+            className="rounded bg-yellow-400 px-1 text-black"
+          >
+            {part}
+          </mark>
+        ) : (
+          <span key={index}>{part}</span>
+        )
+      )
+    ) : (
+      message.text
+    )}
+  </p>
+)
                           )}
                           {!selectedGroup && !message.isDeletedForEveryone && (
                             <div className="relative mt-2 flex justify-end">
@@ -748,6 +943,29 @@ function DesktopChat({ chat }) {
 
                               {activeDeleteMenu === message._id && (
                                 <div className="absolute right-0 top-8 z-20 w-48 rounded-lg border border-[#3B4A54] bg-[#202C33] p-2 shadow-xl">
+                                  {!message.isWhisper && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setForwardingMessage(message);
+                                        setForwardReceiver(null);
+                                        setActiveDeleteMenu(null);
+                                      }}
+                                      className="w-full rounded px-3 py-2 text-left text-sm hover:bg-[#2A3942]"
+                                    >
+                                      Forward
+                                    </button>
+                                    
+                                  )}
+                                  <button
+  onClick={() => {
+    toggleMessageSelection(message._id);
+    setActiveDeleteMenu(null);
+  }}
+  className="w-full px-3 py-2 text-left text-sm hover:bg-[#374045]"
+>
+  Select
+</button>
                                   <button
                                     type="button"
                                     onClick={async () => {
@@ -809,7 +1027,8 @@ function DesktopChat({ chat }) {
                         </div>
                       </div>
                     );
-                  })
+                  })}
+                  </>
                 )}
 
                 {chatError && (
@@ -878,8 +1097,7 @@ function DesktopChat({ chat }) {
                     {isWhisper ? "Whisper Mode ON" : "Enable Whisper Mode"}
                   </button>
                 )}
-                <div className="flex items-center gap-3">
-                  <label className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#2A3942] text-[#00A884] hover:bg-[#354650]">
+<div className="relative flex items-center gap-3">                  <label className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#2A3942] text-[#00A884] hover:bg-[#354650]">
                     <input
                       type="file"
                       accept="image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip"
@@ -900,7 +1118,25 @@ function DesktopChat({ chat }) {
                       <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
                     </svg>
                   </label>
-
+                  <button
+                    type="button"
+                    onClick={() => setShowEmojiPicker((previous) => !previous)}
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#2A3942] text-xl hover:bg-[#354650]"
+                    title="Add emoji"
+                  >
+                    😊
+                  </button>
+                  {showEmojiPicker && (
+  <div className="absolute bottom-14 left-14 z-50">
+  <EmojiPicker
+  onEmojiClick={handleEmojiClick}
+  theme="light"
+  height={400}
+  width={320}
+  lazyLoadEmojis
+/>
+  </div>
+)}
                   <input
                     type="text"
                     value={selectedGroup ? groupMessage : newMessage}
@@ -959,9 +1195,9 @@ function DesktopChat({ chat }) {
         <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70 p-4">
           <div className="w-full max-w-md overflow-hidden rounded-2xl border border-[#2A3942] bg-[#202C33]">
             <div className="flex items-center justify-between border-b border-[#2A3942] p-5">
-              <div className="flex items-center gap-3">
+              <div className="relative flex items-center gap-3">
+                {" "}
                 <h2 className="text-lg font-semibold">Group Info</h2>
-
                 {isGroupAdmin && (
                   <button
                     type="button"
@@ -1063,33 +1299,125 @@ function DesktopChat({ chat }) {
               </div>
             </div>
             <div className="mt-6 border-t border-[#3B4A54] pt-4">
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const actionText = isGroupAdmin
-                      ? "delete this group for everyone"
-                      : "leave this group";
+              <button
+                type="button"
+                onClick={async () => {
+                  const actionText = isGroupAdmin
+                    ? "delete this group for everyone"
+                    : "leave this group";
 
-                    const confirmed = window.confirm(
-                      `Are you sure you want to ${actionText}?`,
+                  const confirmed = window.confirm(
+                    `Are you sure you want to ${actionText}?`,
+                  );
+
+                  if (!confirmed) return;
+
+                  const success = await deleteOrLeaveGroup(selectedGroup._id);
+
+                  if (success) {
+                    setShowGroupInfo(false);
+                    setSelectedGroup(null);
+                  }
+                }}
+                className="w-full rounded-lg px-4 py-3 text-left text-sm font-medium text-red-400 hover:bg-[#2A3942]"
+              >
+                {isGroupAdmin ? "Delete Group" : "Leave Group"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+{(forwardingMessage || forwardingSelectedMessages) && (        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/70 p-4">
+          <div className="w-full max-w-md overflow-hidden rounded-2xl border border-[#2A3942] bg-[#202C33]">
+            <div className="flex items-center justify-between border-b border-[#2A3942] p-5">
+              <h2 className="text-lg font-semibold">{forwardingSelectedMessages
+  ? `Forward ${selectedMessages.length} Messages`
+  : "Forward Message"}</h2>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setForwardingMessage(null);
+                  setForwardReceiver(null);
+                }}
+                className="text-2xl text-[#8696A0] hover:text-white"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="p-5">
+              <p className="mb-3 text-sm text-[#8696A0]">
+                Select a friend to forward this message to.
+              </p>
+
+              <div className="max-h-64 space-y-2 overflow-y-auto">
+                {filteredConnections.length === 0 ? (
+                  <p className="py-5 text-center text-sm text-[#8696A0]">
+                    No connected friends available.
+                  </p>
+                ) : (
+                  filteredConnections.map((item) => {
+                    const friend = item.user;
+
+                    return (
+                      <button
+                        key={item.requestId}
+                        type="button"
+                        onClick={() => setForwardReceiver(friend)}
+                        className={`flex w-full items-center gap-3 rounded-lg p-3 text-left transition ${
+                          forwardReceiver?._id === friend._id
+                            ? "bg-[#075E54]"
+                            : "hover:bg-[#2A3942]"
+                        }`}
+                      >
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#075E54] font-semibold text-white">
+                          {friend.profilePicture ? (
+                            <img
+                              src={getPhoto(friend.profilePicture)}
+                              alt={friend.name}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            friend.username?.charAt(0).toUpperCase() ||
+                            friend.name?.charAt(0).toUpperCase() ||
+                            "U"
+                          )}
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium text-white">
+                            {friend.name}
+                          </p>
+
+                          <p className="truncate text-xs text-[#8696A0]">
+                            @{friend.username || "user"}
+                          </p>
+                        </div>
+
+                        {forwardReceiver?._id === friend._id && (
+                          <span className="text-sm font-semibold text-[#00A884]">
+                            ✓ Selected
+                          </span>
+                        )}
+                      </button>
                     );
-
-                    if (!confirmed) return;
-
-                    const success = await deleteOrLeaveGroup(
-                      selectedGroup._id,
-                    );
-
-                    if (success) {
-                      setShowGroupInfo(false);
-                      setSelectedGroup(null);
-                    }
-                  }}
-                  className="w-full rounded-lg px-4 py-3 text-left text-sm font-medium text-red-400 hover:bg-[#2A3942]"
-                >
-                  {isGroupAdmin ? "Delete Group" : "Leave Group"}
-                </button>
+                  })
+                )}
               </div>
+
+              <button
+                type="button"
+                onClick={handleForwardMessage}
+                disabled={!forwardReceiver || forwardingLoading}
+                className="mt-5 w-full rounded-lg bg-[#00A884] py-3 font-semibold text-white transition hover:bg-[#008F72] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+{forwardingLoading
+  ? "Forwarding..."
+  : forwardingSelectedMessages
+    ? "Forward Selected Messages"
+    : "Forward Message"}              </button>
+            </div>
           </div>
         </div>
       )}

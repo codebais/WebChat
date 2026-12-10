@@ -987,6 +987,37 @@ const deleteMessage = async (messageId, action) => {
     return false;
   }
 };
+
+const forwardMessage = async (messageId, receiverId) => {
+  const token = localStorage.getItem("token");
+
+  try {
+    const response = await fetch(
+      `http://localhost:5000/api/messages/${messageId}/forward`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ receiverId }),
+      },
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.message || "Failed to forward message.");
+    }
+
+    setChatError("");
+    return true;
+  } catch (error) {
+    setChatError(error.message);
+    return false;
+  }
+};
+
 const deleteOrLeaveGroup = async (groupId) => {
   const token = localStorage.getItem("token");
 
@@ -1179,6 +1210,7 @@ setIsWhisper,
     handleTyping,
     sendMessage,
     deleteMessage,
+    forwardMessage,
     deleteOrLeaveGroup,
     selectedFile,
     setSelectedFile,

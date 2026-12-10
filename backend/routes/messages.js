@@ -6,8 +6,12 @@ const fs = require("fs");
 const crypto = require("crypto");
 const wasabi = require("../config/wasabi");
 
-const { PutObjectCommand, GetObjectCommand } = require("@aws-sdk/client-s3");
-
+const {
+  PutObjectCommand,
+  GetObjectCommand,
+  CopyObjectCommand,
+  DeleteObjectCommand,
+} = require("@aws-sdk/client-s3");
 const { getSignedUrl } = require("@aws-sdk/s3-request-presigner");
 const compressImage = require("../utils/compressImage");
 const compressVideo = require("../utils/compressVideo");
@@ -139,6 +143,189 @@ router.post("/:messageId/delete", async (req, res) => {
 
     return res.status(500).json({
       message: "Failed to delete message.",
+    });
+  }
+});
+
+router.post("/:messageId/forward", async (req, res) => {
+  let copiedMediaKey = "";
+
+  try {
+    const { messageId } = req.params;
+    const { receiverId } = req.body;
+    const myId = req.user._id.toString();
+
+    if (
+      !mongoose.Types.ObjectId.isValid(messageId) ||
+      !mongoose.Types.ObjectId.isValid(receiverId)
+    ) {
+      return res.status(400).json({
+        message: "Invalid message or receiver ID.",
+      });
+    }
+
+    if (receiverId === myId) {
+      return res.status(400).json({
+        message: "You cannot forward a message to yourself.",
+      });
+    }
+
+    const original = await Message.findById(messageId);
+
+    if (!original) {
+      return res.status(404).json({
+        message: "Message not found.",
+      });
+    }
+
+    const isParticipant =
+      original.sender.toString() === myId ||
+      original.receiver.toString() === myId;
+
+    if (!isParticipant) {
+      return res.status(403).json({
+        message: "You cannot forward this message.",
+      });
+    }
+
+    if (
+      original.isDeletedForEveryone ||
+      original.deletedFor.some((id) => id.toString() === myId)
+    ) {
+      return res.status(400).json({
+        message: "This message is no longer available.",
+      });
+    }
+
+    if (original.isWhisper) {
+      return res.status(400).json({
+        message: "Whisper messages cannot be forwarded.",
+      });
+    }
+
+    const connection = await ConnectionRequest.findOne({
+      status: "accepted",
+      $or: [
+        { sender: myId, receiver: receiverId },
+        { sender: receiverId, receiver: myId },
+      ],
+    });
+
+    if (!connection) {
+      return res.status(403).json({
+        message: "You can only forward messages to your connections.",
+      });
+    }
+
+    const forwardedData = {
+      sender: myId,
+      receiver: receiverId,
+      text: original.text || "",
+      isRead: false,
+      isForwarded: true,
+      originalSender: original.isForwarded && original.originalSender
+        ? original.originalSender
+        : original.sender,
+    };
+
+    if (original.mediaKey) {
+      const extension = path.extname(original.mediaKey);
+      const newFileName = `${crypto.randomUUID()}${extension}`;
+
+      if (LOCAL_STORAGE) {
+        const sourcePath = path.join(
+          localMediaFolder,
+          path.basename(original.mediaKey),
+        );
+
+        const destinationPath = path.join(
+          localMediaFolder,
+          newFileName,
+        );
+
+        if (!fs.existsSync(sourcePath)) {
+          return res.status(404).json({
+            message: "Original media file not found.",
+          });
+        }
+
+        await fs.promises.copyFile(sourcePath, destinationPath);
+        copiedMediaKey = newFileName;
+      } else {
+        const newKey = `media/${original.mediaType}s/${newFileName}`;
+
+        await wasabi.send(
+          new CopyObjectCommand({
+            Bucket: process.env.WASABI_BUCKET,
+            CopySource: `${process.env.WASABI_BUCKET}/${original.mediaKey
+              .split("/")
+              .map(encodeURIComponent)
+              .join("/")}`,
+            Key: newKey,
+          }),
+        );
+
+        copiedMediaKey = newKey;
+      }
+
+      forwardedData.mediaType = original.mediaType;
+      forwardedData.mediaMimeType = original.mediaMimeType;
+      forwardedData.mediaSize = original.mediaSize;
+      forwardedData.mediaName = original.mediaName;
+      forwardedData.mediaKey = copiedMediaKey;
+      forwardedData.mediaUrl = "";
+    } else if (original.mediaType) {
+      return res.status(404).json({
+        message: "Original media file not found.",
+      });
+    }
+
+    const forwardedMessage = await Message.create(forwardedData);
+
+    const populatedMessage = await Message.findById(
+      forwardedMessage._id,
+    )
+      .populate("sender", "name username profilePicture")
+      .populate("receiver", "name username profilePicture");
+
+    const io = req.app.get("io");
+
+    io.to(`user:${myId}`).emit("new_message", populatedMessage);
+    io.to(`user:${receiverId}`).emit("new_message", populatedMessage);
+
+    return res.status(201).json({
+      message: "Message forwarded successfully.",
+      forwardedMessage: populatedMessage,
+    });
+  } catch (error) {
+    console.error("Forward message error:", error);
+
+    if (copiedMediaKey) {
+      try {
+        if (LOCAL_STORAGE) {
+          const copiedPath = path.join(
+            localMediaFolder,
+            path.basename(copiedMediaKey),
+          );
+
+          if (fs.existsSync(copiedPath)) {
+            await fs.promises.unlink(copiedPath);
+          }
+        } else {
+          await wasabi.send(
+            new DeleteObjectCommand({
+              Bucket: process.env.WASABI_BUCKET,
+              Key: copiedMediaKey,
+            }),
+          );
+        }
+      } catch (cleanupError) {
+        console.error("Forward media cleanup error:", cleanupError);
+      }
+    }
+
+    return res.status(500).json({
+      message: "Failed to forward message.",
     });
   }
 });
