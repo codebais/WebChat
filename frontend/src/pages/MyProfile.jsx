@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { disablePushNotifications } from "../utils/pushNotifications";
+import { API_URL, BASE_URL } from "../config/api";
 function MyProfile() {
   const navigate = useNavigate();
 
@@ -20,7 +21,7 @@ function MyProfile() {
       }
 
       const response = await fetch(
-        "http://localhost:5000/api/profile/me",
+`${API_URL}/profile/me`,
         {
           headers: {
             Authorization: `Bearer ${token}`,
@@ -73,7 +74,7 @@ function MyProfile() {
   }
 
   const photoUrl = user.profilePicture
-    ? `http://localhost:5000${user.profilePicture}`
+    ? `${BASE_URL}${user.profilePicture}`
     : "";
 
   return (

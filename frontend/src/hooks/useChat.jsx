@@ -1,8 +1,7 @@
-
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import socket from "../socket";
-
+import { API_URL, BASE_URL } from "../config/api";
 function useChat() {
   const navigate = useNavigate();
 
@@ -29,7 +28,7 @@ function useChat() {
   const [chatError, setChatError] = useState("");
   const [friendTyping, setFriendTyping] = useState(false);
   const [onlineUsers, setOnlineUsers] = useState([]);
-const [isWhisper, setIsWhisper] = useState(false);
+  const [isWhisper, setIsWhisper] = useState(false);
   const typingTimeout = useRef(null);
   const messagesContainerRef = useRef(null);
 
@@ -38,7 +37,7 @@ const [isWhisper, setIsWhisper] = useState(false);
 
     try {
       const response = await fetch(
-        `http://localhost:5000/api/groups/${group._id}/picture-url`,
+        `${API_URL}/groups/${group._id}/picture-url`,
         {
           headers: {
             Authorization: `Bearer ${token}`,
@@ -75,25 +74,17 @@ const [isWhisper, setIsWhisper] = useState(false);
       };
 
       try {
-        const profileRes = await fetch(
-          "http://localhost:5000/api/profile/me",
-          { headers },
-        );
+        const profileRes = await fetch(`${API_URL}/profile/me`, { headers });
 
-        const requestsRes = await fetch(
-          "http://localhost:5000/api/users/requests/received",
-          { headers },
-        );
+        const requestsRes = await fetch(`${API_URL}/users/requests/received`, {
+          headers,
+        });
 
-        const connectionsRes = await fetch(
-          "http://localhost:5000/api/users/connections",
-          { headers },
-        );
+        const connectionsRes = await fetch(`${API_URL}/users/connections`, {
+          headers,
+        });
 
-        const groupsRes = await fetch(
-          "http://localhost:5000/api/groups",
-          { headers },
-        );
+        const groupsRes = await fetch(`${API_URL}/groups`, { headers });
 
         if (
           profileRes.status === 401 ||
@@ -131,9 +122,7 @@ const [isWhisper, setIsWhisper] = useState(false);
         setConnections(connectionsData.connections);
 
         const groupsWithPictures = await Promise.all(
-          groupsData.groups.map((group) =>
-            addGroupPictureUrl(group, token),
-          ),
+          groupsData.groups.map((group) => addGroupPictureUrl(group, token)),
         );
 
         setGroups(groupsWithPictures);
@@ -176,9 +165,7 @@ const [isWhisper, setIsWhisper] = useState(false);
     const handleUserStatus = ({ userId, isOnline }) => {
       setOnlineUsers((previous) => {
         if (isOnline) {
-          return previous.includes(userId)
-            ? previous
-            : [...previous, userId];
+          return previous.includes(userId) ? previous : [...previous, userId];
         }
 
         return previous.filter((id) => id !== userId);
@@ -205,7 +192,7 @@ const [isWhisper, setIsWhisper] = useState(false);
 
       try {
         const response = await fetch(
-          `http://localhost:5000/api/messages/${selectedFriend._id}`,
+          `${API_URL}/messages/${selectedFriend._id}`,
           {
             headers: {
               Authorization: `Bearer ${token}`,
@@ -246,7 +233,7 @@ const [isWhisper, setIsWhisper] = useState(false);
 
       try {
         const response = await fetch(
-          `http://localhost:5000/api/groups/${selectedGroup._id}/messages`,
+          `${API_URL}/groups/${selectedGroup._id}/messages`,
           {
             headers: {
               Authorization: `Bearer ${token}`,
@@ -291,7 +278,7 @@ const [isWhisper, setIsWhisper] = useState(false);
         mediaMessages.map(async (message) => {
           try {
             const response = await fetch(
-              `http://localhost:5000/api/groups/media/${message._id}/url`,
+              `${API_URL}/groups/media/${message._id}/url`,
               {
                 headers: {
                   Authorization: `Bearer ${token}`,
@@ -319,39 +306,21 @@ const [isWhisper, setIsWhisper] = useState(false);
     loadGroupMedia();
   }, [selectedGroup, groupMessages]);
 
-useEffect(() => {
-  const token = localStorage.getItem("token");
+  useEffect(() => {
+    const token = localStorage.getItem("token");
 
-  if (!token || messages.length === 0) return;
+    if (!token || messages.length === 0) return;
 
-  let cancelled = false;
-  const createdUrls = [];
+    let cancelled = false;
+    const createdUrls = [];
 
-  const loadMedia = async () => {
-    for (const message of messages) {
-      if (!message.mediaKey || mediaUrls[message._id]) continue;
+    const loadMedia = async () => {
+      for (const message of messages) {
+        if (!message.mediaKey || mediaUrls[message._id]) continue;
 
-      try {
-        const response = await fetch(
-          `http://localhost:5000/api/messages/media/${message._id}/url`,
-          {
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
-          },
-        );
-
-        const data = await response.json();
-
-        if (!response.ok) {
-          throw new Error(data.message || "Unable to load media.");
-        }
-
-        let mediaUrl = data.mediaUrl;
-
-        if (data.localStorage) {
-          const fileResponse = await fetch(
-            `http://localhost:5000${data.mediaUrl}`,
+        try {
+          const response = await fetch(
+            `${API_URL}/messages/media/${message._id}/url`,
             {
               headers: {
                 Authorization: `Bearer ${token}`,
@@ -359,34 +328,49 @@ useEffect(() => {
             },
           );
 
-          if (!fileResponse.ok) {
-            throw new Error("Unable to download local media.");
+          const data = await response.json();
+
+          if (!response.ok) {
+            throw new Error(data.message || "Unable to load media.");
           }
 
-          const blob = await fileResponse.blob();
-          mediaUrl = URL.createObjectURL(blob);
-          createdUrls.push(mediaUrl);
-        }
+          let mediaUrl = data.mediaUrl;
 
-        if (!cancelled) {
-          setMediaUrls((previous) => ({
-            ...previous,
-            [message._id]: mediaUrl,
-          }));
+          if (data.localStorage) {
+            const fileResponse = await fetch(`${BASE_URL}${data.mediaUrl}`, {
+              headers: {
+                Authorization: `Bearer ${token}`,
+              },
+            });
+
+            if (!fileResponse.ok) {
+              throw new Error("Unable to download local media.");
+            }
+
+            const blob = await fileResponse.blob();
+            mediaUrl = URL.createObjectURL(blob);
+            createdUrls.push(mediaUrl);
+          }
+
+          if (!cancelled) {
+            setMediaUrls((previous) => ({
+              ...previous,
+              [message._id]: mediaUrl,
+            }));
+          }
+        } catch (error) {
+          console.error("Media loading error:", error.message);
         }
-      } catch (error) {
-        console.error("Media loading error:", error.message);
       }
-    }
-  };
+    };
 
-  loadMedia();
+    loadMedia();
 
-  return () => {
-    cancelled = true;
-    createdUrls.forEach((url) => URL.revokeObjectURL(url));
-  };
-}, [messages]);
+    return () => {
+      cancelled = true;
+      createdUrls.forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, [messages]);
 
   useEffect(() => {
     if (!selectedFriend) return;
@@ -447,51 +431,51 @@ useEffect(() => {
     };
   }, [selectedFriend, myProfile]);
 
-useEffect(() => {
-  const handleMessageDeleted = ({ messageId, action }) => {
-    if (action === "delete_for_me") {
-      setMessages((previous) =>
-        previous.filter((message) => message._id !== messageId),
-      );
+  useEffect(() => {
+    const handleMessageDeleted = ({ messageId, action }) => {
+      if (action === "delete_for_me") {
+        setMessages((previous) =>
+          previous.filter((message) => message._id !== messageId),
+        );
 
-      setMediaUrls((previous) => {
-        const updated = { ...previous };
-        delete updated[messageId];
-        return updated;
-      });
-    }
+        setMediaUrls((previous) => {
+          const updated = { ...previous };
+          delete updated[messageId];
+          return updated;
+        });
+      }
 
-    if (action === "delete_for_everyone") {
-      setMessages((previous) =>
-        previous.map((message) =>
-          message._id === messageId
-            ? {
-                ...message,
-                text: "",
-                mediaType: null,
-                mediaKey: "",
-                mediaUrl: "",
-                mediaName: "",
-                isDeletedForEveryone: true,
-              }
-            : message,
-        ),
-      );
+      if (action === "delete_for_everyone") {
+        setMessages((previous) =>
+          previous.map((message) =>
+            message._id === messageId
+              ? {
+                  ...message,
+                  text: "",
+                  mediaType: null,
+                  mediaKey: "",
+                  mediaUrl: "",
+                  mediaName: "",
+                  isDeletedForEveryone: true,
+                }
+              : message,
+          ),
+        );
 
-      setMediaUrls((previous) => {
-        const updated = { ...previous };
-        delete updated[messageId];
-        return updated;
-      });
-    }
-  };
+        setMediaUrls((previous) => {
+          const updated = { ...previous };
+          delete updated[messageId];
+          return updated;
+        });
+      }
+    };
 
-  socket.on("message_deleted", handleMessageDeleted);
+    socket.on("message_deleted", handleMessageDeleted);
 
-  return () => {
-    socket.off("message_deleted", handleMessageDeleted);
-  };
-}, []);
+    return () => {
+      socket.off("message_deleted", handleMessageDeleted);
+    };
+  }, []);
 
   useEffect(() => {
     if (!selectedFriend) {
@@ -558,31 +542,31 @@ useEffect(() => {
       socket.off("messages_read", handleMessagesRead);
     };
   }, [selectedFriend, myProfile]);
-useEffect(() => {
-  const handleWhisperViewed = ({ messageIds, expiresAt }) => {
-    setMessages((previous) =>
-      previous.map((message) =>
-        messageIds.includes(message._id)
-          ? { ...message, viewedAt: new Date(), expiresAt }
-          : message,
-      ),
-    );
-  };
+  useEffect(() => {
+    const handleWhisperViewed = ({ messageIds, expiresAt }) => {
+      setMessages((previous) =>
+        previous.map((message) =>
+          messageIds.includes(message._id)
+            ? { ...message, viewedAt: new Date(), expiresAt }
+            : message,
+        ),
+      );
+    };
 
-  const handleWhisperExpired = ({ messageId }) => {
-    setMessages((previous) =>
-      previous.filter((message) => message._id !== messageId),
-    );
-  };
+    const handleWhisperExpired = ({ messageId }) => {
+      setMessages((previous) =>
+        previous.filter((message) => message._id !== messageId),
+      );
+    };
 
-  socket.on("whisper_viewed", handleWhisperViewed);
-  socket.on("whisper_expired", handleWhisperExpired);
+    socket.on("whisper_viewed", handleWhisperViewed);
+    socket.on("whisper_expired", handleWhisperExpired);
 
-  return () => {
-    socket.off("whisper_viewed", handleWhisperViewed);
-    socket.off("whisper_expired", handleWhisperExpired);
-  };
-}, []);
+    return () => {
+      socket.off("whisper_viewed", handleWhisperViewed);
+      socket.off("whisper_expired", handleWhisperExpired);
+    };
+  }, []);
   useEffect(() => {
     const showError = (data) => {
       setChatError(data.message);
@@ -634,56 +618,56 @@ useEffect(() => {
     };
   }, []);
 
-useEffect(() => {
-  const handleUpdatedGroup = async (group) => {
-    const token = localStorage.getItem("token");
+  useEffect(() => {
+    const handleUpdatedGroup = async (group) => {
+      const token = localStorage.getItem("token");
 
-    const groupWithPicture = token
-      ? await addGroupPictureUrl(group, token)
-      : group;
+      const groupWithPicture = token
+        ? await addGroupPictureUrl(group, token)
+        : group;
 
-    setGroups((previous) =>
-      previous.map((item) =>
-        item._id === groupWithPicture._id
-          ? { ...item, ...groupWithPicture }
-          : item,
-      ),
-    );
+      setGroups((previous) =>
+        previous.map((item) =>
+          item._id === groupWithPicture._id
+            ? { ...item, ...groupWithPicture }
+            : item,
+        ),
+      );
 
-    setSelectedGroup((previous) =>
-      previous?._id === groupWithPicture._id
-        ? { ...previous, ...groupWithPicture }
-        : previous,
-    );
-  };
+      setSelectedGroup((previous) =>
+        previous?._id === groupWithPicture._id
+          ? { ...previous, ...groupWithPicture }
+          : previous,
+      );
+    };
 
-  socket.on("updated_group", handleUpdatedGroup);
+    socket.on("updated_group", handleUpdatedGroup);
 
-  return () => {
-    socket.off("updated_group", handleUpdatedGroup);
-  };
-}, []);
-useEffect(() => {
-  const handleGroupRemoved = ({ groupId }) => {
-    setGroups((previous) =>
-      previous.filter((group) => group._id !== groupId),
-    );
+    return () => {
+      socket.off("updated_group", handleUpdatedGroup);
+    };
+  }, []);
+  useEffect(() => {
+    const handleGroupRemoved = ({ groupId }) => {
+      setGroups((previous) =>
+        previous.filter((group) => group._id !== groupId),
+      );
 
-    setSelectedGroup((previous) =>
-      previous?._id === groupId ? null : previous,
-    );
+      setSelectedGroup((previous) =>
+        previous?._id === groupId ? null : previous,
+      );
 
-    setGroupMessages([]);
-  };
+      setGroupMessages([]);
+    };
 
-  socket.on("group_deleted", handleGroupRemoved);
-  socket.on("group_left", handleGroupRemoved);
+    socket.on("group_deleted", handleGroupRemoved);
+    socket.on("group_left", handleGroupRemoved);
 
-  return () => {
-    socket.off("group_deleted", handleGroupRemoved);
-    socket.off("group_left", handleGroupRemoved);
-  };
-}, []);
+    return () => {
+      socket.off("group_deleted", handleGroupRemoved);
+      socket.off("group_left", handleGroupRemoved);
+    };
+  }, []);
   useEffect(() => {
     const handleGroupMessage = (message) => {
       const messageGroupId = message.group?._id || message.group;
@@ -718,7 +702,7 @@ useEffect(() => {
   const getPhoto = (picture) => {
     if (!picture) return "";
 
-    return `http://localhost:5000${picture}`;
+    return `${BASE_URL}${picture}`;
   };
 
   const filteredConnections = connections.filter((item) => {
@@ -762,49 +746,47 @@ useEffect(() => {
     }, 1000);
   };
 
-  
-const handleFileSelect = (e) => {
-  const file = e.target.files[0];
+  const handleFileSelect = (e) => {
+    const file = e.target.files[0];
 
-  if (!file) return;
+    if (!file) return;
 
-  const allowedTypes = [
-    "image/jpeg",
-    "image/png",
-    "image/webp",
-    "image/gif",
-    "video/mp4",
-    "video/webm",
-    "video/quicktime",
-    "application/pdf",
-    "application/msword",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    "application/vnd.ms-excel",
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    "application/vnd.ms-powerpoint",
-    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-    "text/plain",
-    "text/csv",
-    "application/zip",
-    "application/x-zip-compressed",
-  ];
+    const allowedTypes = [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+      "image/gif",
+      "video/mp4",
+      "video/webm",
+      "video/quicktime",
+      "application/pdf",
+      "application/msword",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "application/vnd.ms-excel",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "application/vnd.ms-powerpoint",
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "text/plain",
+      "text/csv",
+      "application/zip",
+      "application/x-zip-compressed",
+    ];
 
-  if (!allowedTypes.includes(file.type)) {
-    setChatError("This file type is not supported.");
-    e.target.value = "";
-    return;
-  }
+    if (!allowedTypes.includes(file.type)) {
+      setChatError("This file type is not supported.");
+      e.target.value = "";
+      return;
+    }
 
-  if (file.size > 50 * 1024 * 1024) {
-    setChatError("File size must not exceed 50 MB.");
-    e.target.value = "";
-    return;
-  }
+    if (file.size > 50 * 1024 * 1024) {
+      setChatError("File size must not exceed 50 MB.");
+      e.target.value = "";
+      return;
+    }
 
-  setSelectedFile(file);
-  setChatError("");
-};
-
+    setSelectedFile(file);
+    setChatError("");
+  };
 
   const sendMedia = async () => {
     if (!selectedFile || !selectedFriend || uploading) return;
@@ -824,7 +806,7 @@ const handleFileSelect = (e) => {
 
     try {
       const response = await fetch(
-        `http://localhost:5000/api/messages/upload/${selectedFriend._id}`,
+        `${API_URL}/messages/upload/${selectedFriend._id}`,
         {
           method: "POST",
           headers: {
@@ -866,16 +848,13 @@ const handleFileSelect = (e) => {
         formData.append("groupPicture", groupPicture);
       }
 
-      const response = await fetch(
-        "http://localhost:5000/api/groups",
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-          body: formData,
+      const response = await fetch(`${API_URL}/groups`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
         },
-      );
+        body: formData,
+      });
 
       const data = await response.json();
 
@@ -908,143 +887,129 @@ const handleFileSelect = (e) => {
       return false;
     }
   };
-const updateGroup = async (groupId, formData) => {
-  const token = localStorage.getItem("token");
+  const updateGroup = async (groupId, formData) => {
+    const token = localStorage.getItem("token");
 
-  if (!token) {
-    navigate("/login");
-    return false;
-  }
+    if (!token) {
+      navigate("/login");
+      return false;
+    }
 
-  try {
-    const response = await fetch(
-      `http://localhost:5000/api/groups/${groupId}`,
-      {
+    try {
+      const response = await fetch(`${API_URL}/groups/${groupId}`, {
         method: "PATCH",
         headers: {
           Authorization: `Bearer ${token}`,
         },
         body: formData,
-      },
-    );
+      });
 
-    const data = await response.json();
+      const data = await response.json();
 
-    if (!response.ok) {
-      throw new Error(data.message || "Failed to update group.");
+      if (!response.ok) {
+        throw new Error(data.message || "Failed to update group.");
+      }
+
+      const groupWithPicture = await addGroupPictureUrl(data.group, token);
+
+      setGroups((previous) =>
+        previous.map((group) =>
+          group._id === groupId ? { ...group, ...groupWithPicture } : group,
+        ),
+      );
+
+      setSelectedGroup((previous) =>
+        previous?._id === groupId
+          ? { ...previous, ...groupWithPicture }
+          : previous,
+      );
+
+      setChatError("");
+      return true;
+    } catch (error) {
+      setChatError(error.message);
+      return false;
     }
+  };
 
-    const groupWithPicture = await addGroupPictureUrl(data.group, token);
+  const deleteMessage = async (messageId, action) => {
+    const token = localStorage.getItem("token");
 
-    setGroups((previous) =>
-      previous.map((group) =>
-        group._id === groupId
-          ? { ...group, ...groupWithPicture }
-          : group,
-      ),
-    );
-
-    setSelectedGroup((previous) =>
-      previous?._id === groupId
-        ? { ...previous, ...groupWithPicture }
-        : previous,
-    );
-
-    setChatError("");
-    return true;
-  } catch (error) {
-    setChatError(error.message);
-    return false;
-  }
-};
-
-const deleteMessage = async (messageId, action) => {
-  const token = localStorage.getItem("token");
-
-  try {
-    const response = await fetch(
-      `http://localhost:5000/api/messages/${messageId}/delete`,
-      {
+    try {
+      const response = await fetch(`${API_URL}/messages/${messageId}/delete`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ action }),
-      },
-    );
+      });
 
-    const data = await response.json();
+      const data = await response.json();
 
-    if (!response.ok) {
-      throw new Error(data.message || "Failed to delete message.");
+      if (!response.ok) {
+        throw new Error(data.message || "Failed to delete message.");
+      }
+
+      setChatError("");
+      return true;
+    } catch (error) {
+      setChatError(error.message);
+      return false;
     }
+  };
 
-    setChatError("");
-    return true;
-  } catch (error) {
-    setChatError(error.message);
-    return false;
-  }
-};
+  const forwardMessage = async (messageId, receiverId) => {
+    const token = localStorage.getItem("token");
 
-const forwardMessage = async (messageId, receiverId) => {
-  const token = localStorage.getItem("token");
-
-  try {
-    const response = await fetch(
-      `http://localhost:5000/api/messages/${messageId}/forward`,
-      {
+    try {
+      const response = await fetch(`${API_URL}/messages/${messageId}/forward`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ receiverId }),
-      },
-    );
+      });
 
-    const data = await response.json();
+      const data = await response.json();
 
-    if (!response.ok) {
-      throw new Error(data.message || "Failed to forward message.");
+      if (!response.ok) {
+        throw new Error(data.message || "Failed to forward message.");
+      }
+
+      setChatError("");
+      return true;
+    } catch (error) {
+      setChatError(error.message);
+      return false;
     }
+  };
 
-    setChatError("");
-    return true;
-  } catch (error) {
-    setChatError(error.message);
-    return false;
-  }
-};
+  const deleteOrLeaveGroup = async (groupId) => {
+    const token = localStorage.getItem("token");
 
-const deleteOrLeaveGroup = async (groupId) => {
-  const token = localStorage.getItem("token");
-
-  try {
-    const response = await fetch(
-      `http://localhost:5000/api/groups/${groupId}`,
-      {
+    try {
+      const response = await fetch(`${API_URL}/groups/${groupId}`, {
         method: "DELETE",
         headers: {
           Authorization: `Bearer ${token}`,
         },
-      },
-    );
+      });
 
-    const data = await response.json();
+      const data = await response.json();
 
-    if (!response.ok) {
-      throw new Error(data.message || "Failed to delete or leave group.");
+      if (!response.ok) {
+        throw new Error(data.message || "Failed to delete or leave group.");
+      }
+
+      setChatError("");
+      return true;
+    } catch (error) {
+      setChatError(error.message);
+      return false;
     }
-
-    setChatError("");
-    return true;
-  } catch (error) {
-    setChatError(error.message);
-    return false;
-  }
-};
+  };
   const sendMessage = (e) => {
     e.preventDefault();
 
@@ -1062,10 +1027,10 @@ const deleteOrLeaveGroup = async (groupId) => {
     });
 
     socket.emit("send_message", {
-  receiverId: selectedFriend._id,
-  text: newMessage,
-  isWhisper,
-});
+      receiverId: selectedFriend._id,
+      text: newMessage,
+      isWhisper,
+    });
 
     setNewMessage("");
     setIsWhisper(false);
@@ -1086,7 +1051,7 @@ const deleteOrLeaveGroup = async (groupId) => {
 
     try {
       const response = await fetch(
-        `http://localhost:5000/api/groups/${selectedGroup._id}/messages`,
+        `${API_URL}/groups/${selectedGroup._id}/messages`,
         {
           method: "POST",
           headers: {
@@ -1133,7 +1098,7 @@ const deleteOrLeaveGroup = async (groupId) => {
 
     try {
       const response = await fetch(
-        `http://localhost:5000/api/groups/${selectedGroup._id}/upload`,
+        `${API_URL}/groups/${selectedGroup._id}/upload`,
         {
           method: "POST",
           headers: {
@@ -1199,7 +1164,7 @@ const deleteOrLeaveGroup = async (groupId) => {
     newMessage,
     setNewMessage,
     isWhisper,
-setIsWhisper,
+    setIsWhisper,
     loading,
     chatError,
     friendTyping,

@@ -1,7 +1,6 @@
-
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-
+import { API_URL } from "../config/api";
 function ForgotPassword() {
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
@@ -21,14 +20,11 @@ function ForgotPassword() {
     try {
       setLoading(true);
 
-      const response = await fetch(
-        "http://localhost:5000/api/auth/forgot-password",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email: email.trim().toLowerCase() }),
-        }
-      );
+      const response = await fetch(`${API_URL}/auth/forgot-password`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim().toLowerCase() }),
+      });
 
       const data = await response.json();
 
@@ -70,9 +66,7 @@ function ForgotPassword() {
             className="w-full rounded-md border border-gray-300 px-3 py-2 outline-none focus:border-green-500"
           />
 
-          {message && (
-            <p className="text-sm text-red-600">{message}</p>
-          )}
+          {message && <p className="text-sm text-red-600">{message}</p>}
 
           <button
             type="submit"

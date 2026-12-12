@@ -1,5 +1,4 @@
-
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
+import { API_URL } from "./config/api";
 
 const urlBase64ToUint8Array = (base64String) => {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
@@ -21,7 +20,7 @@ const apiRequest = async (path, options = {}) => {
     throw new Error("Please log in first.");
   }
 
-  const response = await fetch(`${API_URL}/api/notifications${path}`, {
+  const response = await fetch(`${API_URL}/notifications${path}`, {
     ...options,
     headers: {
       "Content-Type": "application/json",

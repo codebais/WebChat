@@ -1,7 +1,6 @@
-
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-
+import { API_URL, BASE_URL } from "../config/api";
 function EditProfile() {
   const navigate = useNavigate();
 
@@ -24,7 +23,7 @@ function EditProfile() {
         }
 
         const response = await fetch(
-          `http://localhost:5000/api/profile/${encodeURIComponent(email)}`
+          `${API_URL}/profile/${encodeURIComponent(email)}`,
         );
 
         const data = await response.json();
@@ -38,13 +37,11 @@ function EditProfile() {
         setDob(
           data.user.dob
             ? new Date(data.user.dob).toISOString().split("T")[0]
-            : ""
+            : "",
         );
 
         if (data.user.profilePicture) {
-          setPreview(
-            `http://localhost:5000${data.user.profilePicture}`
-          );
+          setPreview(`${BASE_URL}${data.user.profilePicture}`);
         }
       } catch (error) {
         setError(error.message);
@@ -97,13 +94,10 @@ function EditProfile() {
         formData.append("photo", photo);
       }
 
-      const response = await fetch(
-        "http://localhost:5000/api/profile/setup",
-        {
-          method: "PUT",
-          body: formData,
-        }
-      );
+      const response = await fetch(`${API_URL}/profile/setup`, {
+        method: "PUT",
+        body: formData,
+      });
 
       const data = await response.json();
 
@@ -116,7 +110,6 @@ function EditProfile() {
       navigate("/my-profile", {
         state: { updated: true },
       });
-
     } catch (error) {
       setError(error.message);
     } finally {
@@ -126,7 +119,6 @@ function EditProfile() {
 
   return (
     <div className="min-h-screen bg-[#111B21] text-[#E9EDEF]">
-
       <header className="flex h-20 items-center gap-4 border-b border-[#2A3942] bg-[#202C33] px-6">
         <button
           onClick={() => navigate("/my-profile")}
@@ -135,21 +127,16 @@ function EditProfile() {
           ←
         </button>
 
-        <h1 className="text-lg font-semibold">
-          Edit Profile
-        </h1>
+        <h1 className="text-lg font-semibold">Edit Profile</h1>
       </header>
 
       <main className="mx-auto max-w-md px-6 py-10">
-
         <form
           onSubmit={handleSave}
           className="space-y-5 rounded-xl border border-[#2A3942] bg-[#202C33] p-6"
         >
-
           <div className="flex flex-col items-center">
             <div className="flex h-28 w-28 items-center justify-center overflow-hidden rounded-full border-2 border-[#00A884] bg-[#075E54] text-4xl font-bold">
-
               {preview ? (
                 <img
                   src={preview}
@@ -159,12 +146,10 @@ function EditProfile() {
               ) : (
                 username.charAt(0).toUpperCase() || "U"
               )}
-
             </div>
 
             <label className="mt-4 cursor-pointer text-sm font-medium text-[#00A884] hover:underline">
               Change Profile Picture
-
               <input
                 type="file"
                 accept="image/*"
@@ -201,9 +186,7 @@ function EditProfile() {
           </div>
 
           <div>
-            <label className="mb-2 block text-sm text-[#AEBAC1]">
-              Bio
-            </label>
+            <label className="mb-2 block text-sm text-[#AEBAC1]">Bio</label>
 
             <textarea
               value={bio}
@@ -219,11 +202,7 @@ function EditProfile() {
             </p>
           </div>
 
-          {error && (
-            <p className="text-sm text-red-400">
-              {error}
-            </p>
-          )}
+          {error && <p className="text-sm text-red-400">{error}</p>}
 
           <button
             type="submit"
@@ -240,7 +219,6 @@ function EditProfile() {
           >
             Cancel
           </button>
-
         </form>
       </main>
     </div>
